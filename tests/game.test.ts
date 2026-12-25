@@ -198,7 +198,7 @@ describe('Ring Kings — HTTP API & Security Headers', () => {
     expect(html).toContain('FIRST-PERSON 1V1');
     expect(html).toContain('/engine.js?v=7');
     expect(html).toContain('/arena.js?v=7');
-    expect(html).toContain('/game.js?v=8');
+    expect(html).toContain('/game.js?v=9');
   });
 
   it('GET /health returns ok status', async () => {

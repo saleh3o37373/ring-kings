@@ -494,7 +494,7 @@ app.get('/', (c) => {
           <script src="/engine.js?v=7" defer />
           <script src="/arena.js?v=7" defer />
           <script src="/audio.js?v=1" defer />
-          <script src="/game.js?v=8" defer />
+          <script src="/game.js?v=9" defer />
         </body>
       </html>
     </>

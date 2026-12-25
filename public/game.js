@@ -433,7 +433,7 @@
           break;
         case 'hit': {
           const iLanded = ev.attacker === viewerSide;
-          AudioFX.sfxPunchHit(ev.hand === 'right' ? 'cross' : 'jab', ev.isCounter);
+          AudioFX.sfxPunchHit(ev.isCounter ? 1.35 : ev.hand === 'right' ? 1.05 : 0.72, ev.isCounter);
           if (iLanded) {
             // Sweat & gold sparks erupt right off opponent's chin in 3D space!
             Arena3D.spawnHitFx(
