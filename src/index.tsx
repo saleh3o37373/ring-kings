@@ -84,7 +84,7 @@ app.get('/', (c) => {
           />
           <title>RING KINGS — First-Person 1v1 Boxing</title>
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-          <link rel="stylesheet" href="/styles.css?v=7" />
+          <link rel="stylesheet" href="/styles.css?v=11" />
         </head>
 
         <body data-mode="boot">
@@ -492,7 +492,7 @@ app.get('/', (c) => {
 
           <script src="/vendor/three.min.js" defer />
           <script src="/engine.js?v=10" defer />
-          <script src="/arena.js?v=10" defer />
+          <script src="/arena.js?v=11" defer />
           <script src="/audio.js?v=1" defer />
           <script src="/game.js?v=10" defer />
         </body>

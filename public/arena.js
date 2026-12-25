@@ -3712,7 +3712,7 @@
 
     camera.position.set(camState.pos.x + rx * sx, camState.pos.y + sy, camState.pos.z + rz * sx);
     camera.lookAt(camState.look.x, camState.look.y, camState.look.z);
-    camera.rotation.z += camState.slipRoll + sr;
+    camera.rotateZ(camState.slipRoll + sr);
     if (Math.abs(camera.fov - camState.fov) > 0.04) {
       camera.fov = camState.fov;
       camera.updateProjectionMatrix();

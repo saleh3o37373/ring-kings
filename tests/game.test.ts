@@ -200,7 +200,7 @@ describe('Ring Kings — HTTP API & Security Headers', () => {
     const html = await res.text();
     expect(html).toContain('FIRST-PERSON 1V1');
     expect(html).toContain('/engine.js?v=10');
-    expect(html).toContain('/arena.js?v=10');
+    expect(html).toContain('/arena.js?v=11');
     expect(html).toContain('/game.js?v=10');
   });
 
