@@ -2626,483 +2626,481 @@
     return o;
   }
 
+  // =========================================================================
+  // 7B. FIRST-PERSON 3D VIEWMODEL GLOVES (Attached Directly to Camera!)
+  // =========================================================================
+
+  function createFirstPersonGloves(camera, kitId = 'crimson') {
+    const geos = getSharedBoxerGeos();
+    const leather = getGloveLeatherTextures();
+    const skinTex = getSkinTextures();
+    const kit = KITS[kitId] || KITS.crimson;
+
+    const root = new THREE.Group();
+    camera.add(root);
+
+    const gloveMat = new THREE.MeshPhysicalMaterial({
+      color: kit.primary.clone(),
+      bumpMap: leather.bumpMap,
+      bumpScale: 0.012,
+      roughness: 0.30,
+      metalness: 0.08,
+      clearcoat: 0.52,
+      clearcoatRoughness: 0.24,
+      envMapIntensity: 0.9,
+      emissive: new THREE.Color(0x000000),
+      emissiveIntensity: 0,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: kit.trim.clone(),
+      roughness: 0.25,
+      metalness: 0.78,
+    });
+    const tapeMat = new THREE.MeshStandardMaterial({
+      color: 0xf2f0ea,
+      roughness: 0.76,
+    });
+    const skinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xc9926d,
+      map: skinTex.map,
+      roughnessMap: skinTex.roughnessMap,
+      roughness: 1.0,
+      clearcoat: 0.14,
+      envMapIntensity: 0.5,
+    });
+    const auraMat = createAdrenalineAuraMaterial();
+    auraMat.uniforms.uColor.value.setRGB(1.0, 0.88, 0.28);
+
+    function buildFpArm(s) {
+      // s = -1 for Left glove, +1 for Right glove
+      const arm = new THREE.Group();
+      arm.rotation.order = 'YXZ';
+      root.add(arm);
+
+      const gloveMesh = new THREE.Mesh(geos.gloveGeo, gloveMat);
+      gloveMesh.scale.set(1.22, 1.24, 1.22);
+      gloveMesh.rotation.x = Math.PI * 0.5;
+      arm.add(gloveMesh);
+
+      const auraMesh = new THREE.Mesh(geos.gloveGeo, auraMat);
+      auraMesh.scale.set(1.34, 1.32, 1.34);
+      auraMesh.rotation.x = Math.PI * 0.5;
+      arm.add(auraMesh);
+
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.030, 0.056, 6, 10), gloveMat);
+      thumb.position.set(-s * 0.076, 0.044, -0.068);
+      thumb.rotation.set(Math.PI * 0.48, 0, -s * 0.38);
+      arm.add(thumb);
+
+      const cuffTrim = new THREE.Mesh(new THREE.TorusGeometry(0.060, 0.008, 6, 20), trimMat);
+      cuffTrim.position.set(0, 0, 0.055);
+      arm.add(cuffTrim);
+
+      const wristTape = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.050, 0.095, 16), tapeMat);
+      wristTape.rotation.x = Math.PI * 0.5;
+      wristTape.position.set(0, 0, 0.105);
+      arm.add(wristTape);
+
+      const forearm = new THREE.Mesh(geos.forearmGeo, skinMat);
+      forearm.scale.set(1.18, 1.25, 1.18);
+      forearm.rotation.x = -Math.PI * 0.5;
+      forearm.position.set(0, -0.015, 0.36);
+      arm.add(forearm);
+
+      return arm;
+    }
+
+    const left = buildFpArm(-1);
+    const right = buildFpArm(1);
+
+    return {
+      root,
+      left,
+      right,
+      mats: { gloveMat, trimMat, auraMat },
+      bobPhase: 0,
+      walkSm: 0,
+    };
+  }
+
+  function applyFirstPersonKit(fpRig, kitId) {
+    if (!fpRig) return;
+    const kit = KITS[kitId] || KITS.crimson;
+    fpRig.mats.gloveMat.color.copy(kit.primary);
+    fpRig.mats.trimMat.color.copy(kit.trim);
+  }
+
+  function updateFirstPersonGloves(fpRig, meState, mode, dt, nowSec) {
+    if (!fpRig) return;
+    const safeDt = clamp(dt, 0, 0.05);
+    const isMenu = mode === 'menu' || mode === 'lobby';
+    const isDown = !!(meState && (meState.knockedDown || meState.action === 'down'));
+    fpRig.root.visible = !isDown;
+    if (isDown) return;
+
+    const spd = meState ? Math.hypot(meState.vx || 0, meState.vz || 0) : 0;
+    fpRig.walkSm = damp(fpRig.walkSm, clamp(spd / 4.2, 0, 1), 12, safeDt);
+    fpRig.bobPhase += safeDt * (6.2 + fpRig.walkSm * 5.2);
+
+    const bobX = Math.sin(fpRig.bobPhase * 0.5) * (0.014 + fpRig.walkSm * 0.022);
+    const bobY = Math.abs(Math.cos(fpRig.bobPhase)) * (0.012 + fpRig.walkSm * 0.022);
+
+    // Default tight First-Person peek-a-boo guard positions in camera space
+    let lx = -0.28 + bobX, ly = -0.27 - bobY, lz = -0.50;
+    let lrx = 0.24, lry = 0.28, lrz = -0.22;
+
+    let rx = 0.28 + bobX, ry = -0.27 - bobY, rz = -0.50;
+    let rrx = 0.24, rry = -0.28, rrz = 0.22;
+
+    let lambda = 26;
+
+    const action = meState ? meState.action : 'idle';
+    const dur = Math.max(0.08, (meState && meState.actionDur) || 0.34);
+    const t = clamp(((meState && meState.actionTime) || 0) / dur, 0, 1);
+    const hand = (meState && meState.hand) || 'left';
+    const slipDir = (meState && meState.slipDir) || 0;
+
+    if (isMenu) {
+      // Subtle ready bounce in menu
+      ly -= 0.03;
+      ry -= 0.03;
+    } else if (action === 'jab') {
+      const ext = t < 0.30 ? easeOutExpo(t / 0.30) : t < 0.54 ? 1.0 : 1 - easeInOutQuad((t - 0.54) / 0.46);
+      lambda = 65;
+      if (hand === 'left') {
+        lx = lerp(-0.28, -0.02, ext);
+        ly = lerp(-0.27, -0.08, ext);
+        lz = lerp(-0.50, -1.16, ext);
+        lrx = lerp(0.24, -0.08, ext);
+        lry = lerp(0.28, -0.10, ext);
+        lrz = lerp(-0.22, -1.35, ext); // crisp corkscrew fist turn!
+        // Right glove locks tight on jaw
+        rx = 0.25; ry = -0.22; rz = -0.46;
+      } else {
+        rx = lerp(0.28, 0.02, ext);
+        ry = lerp(-0.27, -0.07, ext);
+        rz = lerp(-0.50, -1.24, ext);
+        rrx = lerp(0.24, -0.06, ext);
+        rry = lerp(-0.28, 0.12, ext);
+        rrz = lerp(0.22, 1.42, ext);
+        // Left glove tucks tight to protect chin
+        lx = -0.25; ly = -0.22; lz = -0.46;
+      }
+    } else if (action === 'slip') {
+      const sl = t < 0.22 ? easeOutExpo(t / 0.22) : t < 0.62 ? 1.0 : 1 - easeInOutQuad((t - 0.62) / 0.38);
+      lambda = 52;
+      const sideShift = slipDir * 0.09 * sl;
+      lx = -0.23 + sideShift; ly = -0.19 - (slipDir === 0 ? 0.04 : 0) * sl; lz = -0.43;
+      rx = 0.23 + sideShift;  ry = -0.19 - (slipDir === 0 ? 0.04 : 0) * sl; rz = -0.43;
+      lrz = -0.35 - slipDir * 0.18 * sl;
+      rrz = 0.35 - slipDir * 0.18 * sl;
+    } else if (action === 'hitstun') {
+      const kick = 1 - easeInOutQuad(t);
+      lambda = 50;
+      lx -= 0.10 * kick; ly -= 0.11 * kick; lz += 0.08 * kick;
+      rx += 0.10 * kick; ry -= 0.11 * kick; rz += 0.08 * kick;
+    }
+
+    fpRig.left.position.x = damp(fpRig.left.position.x, lx, lambda, safeDt);
+    fpRig.left.position.y = damp(fpRig.left.position.y, ly, lambda, safeDt);
+    fpRig.left.position.z = damp(fpRig.left.position.z, lz, lambda, safeDt);
+    dampJoint(fpRig.left, lrx, lry, lrz, lambda, safeDt);
+
+    fpRig.right.position.x = damp(fpRig.right.position.x, rx, lambda, safeDt);
+    fpRig.right.position.y = damp(fpRig.right.position.y, ry, lambda, safeDt);
+    fpRig.right.position.z = damp(fpRig.right.position.z, rz, lambda, safeDt);
+    dampJoint(fpRig.right, rrx, rry, rrz, lambda, safeDt);
+
+    // Blazing golden counter glow on your 3D gloves after a Perfect Slip!
+    const counter = meState && meState.counterWindow ? clamp(Number(meState.counterWindow), 0, 1) : 0;
+    const pulse = 0.85 + Math.sin(nowSec * 16) * 0.15;
+    fpRig.mats.auraMat.uniforms.uPower.value = counter * 1.15 * pulse;
+    fpRig.mats.gloveMat.emissive.setRGB(1.0, 0.72, 0.16);
+    fpRig.mats.gloveMat.emissiveIntensity = counter * 0.24 * pulse;
+  }
+
+  // =========================================================================
+  // 7C. 360° 3D OPPONENT BOXER ANIMATION ENGINE (x, z, yaw + 2-Bone Leg IK)
+  // =========================================================================
+
   function updateBoxerPose(rig, fState, dt, nowSec, cameraRef) {
     const j = rig.joints;
     const d = rig.dims;
     const p = rig.pose;
     const safeDt = clamp(dt, 0, 0.05);
 
-    // Lazily mount world-space trails/dust onto same parent scene once
     if (j.root.parent && !rig.trailGroup.parent) {
       j.root.parent.add(rig.trailGroup);
     }
 
     let x = fState.x ?? 0;
-    const facing = fState.facing === 1 ? 1 : fState.facing === -1 ? -1 : -rig.side;
-    const open = -facing;
-    const leadKey = facing === 1 ? 'L' : 'R';
-    const rearKey = facing === 1 ? 'R' : 'L';
-    const leadS = leadKey === 'L' ? 1 : -1;
-    const rearS = rearKey === 'L' ? 1 : -1;
+    let z = fState.z ?? 0;
+    const yaw = Number.isFinite(fState.yaw) ? fState.yaw : 0;
 
     let action = fState.action || 'idle';
-    let dur = Math.max(0.06, fState.actionDur || 0.30);
+    let dur = Math.max(0.06, fState.actionDur || 0.34);
     let t = clamp((fState.actionTime || 0) / dur, 0, 1);
-    let slipDirInput = fState.slipDir;
-    let dashDirInput = fState.dashDir;
-    let rawVx = Number.isFinite(fState.vx)
-      ? fState.vx
-      : (p.initialized && safeDt > 0.0001 ? (x - p.prevX) / safeDt : 0);
+    let hand = fState.hand || 'left';
+    let slipDirInput = fState.slipDir ?? 0;
+    let vx = Number.isFinite(fState.vx) ? fState.vx : 0;
+    let vz = Number.isFinite(fState.vz) ? fState.vz : 0;
 
-    // Live menu shadowboxing override when idle on title screen
+    // Live Menu Shadowboxing opponent standing right across the ring from your eyes!
     if (fState.shadowbox && action === 'idle' && !fState.knockedDown) {
-      const sh = sampleMenuShadowbox(rig.side, nowSec);
-      action = sh.action;
-      t = sh.t;
-      dur = sh.dur;
-      slipDirInput = sh.slipDir;
-      dashDirInput = sh.dashDir;
-      rawVx = sh.vx;
-      x += sh.xOff;
+      const seq = nowSec % 5.6;
+      const circleX = Math.sin(nowSec * 1.05) * 0.45;
+      x += circleX;
+      vx = Math.cos(nowSec * 1.05) * 0.45;
+      if (seq >= 0.9 && seq < 1.24) { action = 'jab'; hand = 'left'; t = (seq - 0.9) / 0.34; }
+      else if (seq >= 1.3 && seq < 1.72) { action = 'jab'; hand = 'right'; t = (seq - 1.3) / 0.42; }
+      else if (seq >= 2.1 && seq < 2.48) { action = 'slip'; slipDirInput = -1; t = (seq - 2.1) / 0.38; }
+      else if (seq >= 2.8 && seq < 3.18) { action = 'slip'; slipDirInput = 1; t = (seq - 2.8) / 0.38; }
+      else if (seq >= 3.5 && seq < 3.92) { action = 'jab'; hand = 'right'; t = (seq - 3.5) / 0.42; }
     }
 
-    const teleported = p.initialized && Math.abs(x - p.prevX) > 0.65;
+    const teleported = p.initialized && Math.hypot(x - p.prevX, z - (p.prevZ ?? 0)) > 0.75;
     if (teleported) {
       flushTrail(rig.trailL);
       flushTrail(rig.trailR);
     }
     p.prevX = x;
+    p.prevZ = z;
     p.initialized = true;
-    p.moveVx = damp(p.moveVx, clamp(rawVx, -11, 11), 16, safeDt);
 
-    const fwdVel = p.moveVx * facing;
-    const moveAmt = clamp(Math.abs(fwdVel) / 2.6, 0, 1);
-    p.walkCycle += safeDt * (2.6 + Math.abs(fwdVel) * 2.8);
+    // Project 2D velocity onto fighter's local forward/strafe axes for natural circling footwork!
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const rx = -fz, rz = fx;
+    const localFwd = vx * fx + vz * fz;
+    const localStrafe = vx * rx + vz * rz;
+    const moveSpd = Math.hypot(localFwd, localStrafe);
+    p.moveVx = damp(p.moveVx, clamp(localFwd, -8, 8), 14, safeDt);
+    const moveAmt = clamp(moveSpd / 3.2, 0, 1);
+    p.walkCycle += safeDt * (3.0 + moveSpd * 2.5);
 
-    j.root.position.set(x, 0, 0);
-    j.root.rotation.y = facing === 1 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    j.root.position.set(x, 0, z);
+    j.root.rotation.y = yaw;
 
-    const hpRatio = clamp((fState.hp ?? 100) / Math.max(1, fState.maxHp ?? 100), 0, 1);
-    const staminaRatio = clamp((fState.stamina ?? 100) / 100, 0, 1);
-    const lowStam = clamp((0.35 - staminaRatio) / 0.35, 0, 1);
-    const rockedAmt = typeof fState.rocked === 'number' ? clamp(fState.rocked, 0, 1) : fState.rocked ? 1 : 0;
-    const isKd = !!fState.knockedDown || action === 'knockdown' || action === 'ko';
+    const isKd = !!fState.knockedDown || action === 'down' || action === 'knockdown' || action === 'ko';
     const kdP = clamp(fState.kdProgress ?? 0, 0, 1);
 
-    // Living Ali / Mayweather rhythmic boxing bounce & breathing
-    const bounce = 0.5 + 0.5 * Math.sin(nowSec * (6.8 + lowStam * 1.5) + p.bobPhase);
+    const bounce = 0.5 + 0.5 * Math.sin(nowSec * 6.8 + p.bobPhase);
     const sway = Math.sin(nowSec * 3.4 + p.bobPhase);
-    const breath = Math.sin(nowSec * (2.8 + lowStam * 3.8) + p.bobPhase) * (0.010 + lowStam * 0.022);
+    const breath = Math.sin(nowSec * 3.0 + p.bobPhase) * 0.012;
 
     const standPelY = (d.thighLen + d.shinLen) * 0.94 + d.ankleToSole + 0.05;
-    let pelY = standPelY - bounce * 0.030 - lowStam * 0.025;
+    let pelY = standPelY - bounce * 0.032;
     let pelX = 0;
-    let pelZ = sway * 0.042;
+    let pelZ = sway * 0.035;
     let pelRX = 0.05;
-    let pelRY = open * 0.27;
-    let pelRZ = 0;
+    let pelRY = 0.24; // orthodox stance facing +Z
+    let pelRZ = clamp(-localStrafe * 0.04, -0.14, 0.14);
 
-    let torRX = 0.11 + lowStam * 0.10 + breath * 1.4;
-    let torRY = sway * 0.085;
-    let torRZ = Math.cos(nowSec * 3.4 + p.bobPhase) * 0.028;
+    let torRX = 0.11 + clamp(localFwd * 0.03, -0.08, 0.14);
+    let torRY = sway * 0.09;
+    let torRZ = Math.cos(nowSec * 3.4 + p.bobPhase) * 0.03;
 
     let neckRX = 0.04;
     let neckRY = 0;
-    let headRX = -0.06;
+    let headRX = -0.05;
     let headRY = -(pelRY + torRY);
     let headRZ = 0;
 
-    // Tight cheekbone-locked peek-a-boo guard with subtle figure-8 glove bob
-    const gBob = Math.sin(nowSec * 6.8 + p.bobPhase) * 0.045;
-    let lUAX = -0.96 + gBob, lUAY = -leadS * 0.24, lUAZ = leadS * 0.06, lFAX = -2.00 - gBob * 0.5, lFAY = leadS * 0.14, lFAZ = -leadS * 0.22;
-    let rUAX = -0.96 - gBob, rUAY = -rearS * 0.24, rUAZ = rearS * 0.06, rFAX = -2.02 + gBob * 0.5, rFAY = rearS * 0.14, rFAZ = -rearS * 0.22;
+    // Orthodox guard: Left = lead (+1), Right = rear (-1)
+    const gBob = Math.sin(nowSec * 6.8 + p.bobPhase) * 0.048;
+    let lUAX = -0.96 + gBob, lUAY = -0.24, lUAZ = 0.06, lFAX = -2.00 - gBob * 0.5, lFAY = 0.14, lFAZ = -0.22;
+    let rUAX = -0.96 - gBob, rUAY = 0.24, rUAZ = -0.06, rFAX = -2.02 + gBob * 0.5, rFAY = -0.14, rFAZ = 0.22;
     let lShZ = 0.005, rShZ = 0.005, lShY = d.shoulderY, rShY = d.shoulderY;
 
-    // Signed athletic footwork targets for 2-Bone Leg IK (local Z: +forward, -back)
     let leadFootZ = 0.24, rearFootZ = -0.22;
     let leadFootLift = 0, rearFootLift = 0;
     let leadBootBias = 0, rearBootBias = 0;
-    let leadBootYaw = 0, rearBootYaw = 0;
+    let rearBootYaw = 0;
 
-    if (fwdVel > 0.15) {
-      torRX += 0.10 * moveAmt;
+    if (moveAmt > 0.08) {
       const st = Math.sin(p.walkCycle);
-      leadFootZ += st * 0.14 * moveAmt;
-      rearFootZ -= st * 0.12 * moveAmt;
-      leadFootLift = Math.max(0, st) * 0.055 * moveAmt;
-      rearBootBias = Math.max(0, -st) * 0.30 * moveAmt;
-    } else if (fwdVel < -0.15) {
-      torRX -= 0.05 * moveAmt;
-      const st = Math.sin(p.walkCycle);
+      leadFootZ += st * 0.15 * moveAmt;
       rearFootZ -= st * 0.14 * moveAmt;
-      leadFootZ += st * 0.11 * moveAmt;
-      rearFootLift = Math.max(0, st) * 0.050 * moveAmt;
-      leadBootBias = Math.max(0, -st) * 0.24 * moveAmt;
+      leadFootLift = Math.max(0, st) * 0.055 * moveAmt;
+      rearFootLift = Math.max(0, -st) * 0.050 * moveAmt;
+      rearBootBias = Math.max(0, -st) * 0.28 * moveAmt;
     }
 
     let snapLambda = 24;
     let legLambda = 26;
-    let trailLead = 0;
-    let trailRear = 0;
+    let trailL = 0;
+    let trailR = 0;
 
     if (isKd) {
       snapLambda = 18;
-      const fall = smoothstep(0.08, 0.46, kdP);
-      const bounceKd = kdP > 0.43 && kdP < 0.56 ? Math.sin(((kdP - 0.43) / 0.13) * Math.PI) * 0.06 : 0;
+      const fall = smoothstep(0.06, 0.44, kdP);
       const rise = smoothstep(0.66, 1.0, kdP);
       const lieAmt = fall * (1 - rise);
-
-      pelRX = -Math.PI * 0.5 * lieAmt + (kdP < 0.14 ? -0.35 * (kdP / 0.14) : 0) + rise * (1 - smoothstep(0.86, 1.0, kdP)) * 0.45;
-      pelRY = lerp(open * 0.25, open * 0.08, lieAmt);
-      pelRZ = Math.sin(nowSec * 6.0) * 0.05 * rise * (1 - smoothstep(0.9, 1.0, kdP));
-      const backReach = Math.max(0, Math.abs(x) + 1.50 - 3.60);
-      pelZ = (x * facing < 0 ? Math.min(0.85, backReach) : 0) * lieAmt;
-      torRX = -0.05 * lieAmt + (1 - fall) * -0.28 + rise * 0.35;
-      torRY = Math.sin(nowSec * 1.9) * 0.09 * lieAmt;
-      headRX = -0.22 * (1 - fall) + Math.sin(nowSec * 2.4) * 0.06 * lieAmt;
-      headRY = Math.sin(nowSec * 3.1) * 0.28 * lieAmt;
-
-      lUAX = lerp(-0.35, -1.25, lieAmt) + rise * -0.45;
-      lUAZ = lerp(leadS * 1.08, leadS * 0.92, lieAmt);
-      lFAX = lerp(-0.45, -1.35, rise);
-      rUAX = lerp(-0.32, -1.18, lieAmt) + rise * -0.45;
-      rUAZ = lerp(rearS * 1.05, rearS * 0.88, lieAmt);
-      rFAX = lerp(-0.55, -1.35, rise);
-
-      const legLTX = lerp(-0.18, -0.58, lieAmt);
-      const legLSK = lerp(0.32, 0.92, lieAmt);
-      const legRTX = lerp(-0.08, -0.18, lieAmt);
-      const legRSK = lerp(0.22, 0.28, lieAmt);
-      j.pelvis.position.y = lerp(standPelY, 0.145 + bounceKd, lieAmt);
-      dampJoint(j.thighL, legLTX, 0, 0.04, 18, safeDt);
-      dampJoint(j.shinL, legLSK, 0, 0, 18, safeDt);
+      pelRX = -Math.PI * 0.5 * lieAmt + rise * (1 - smoothstep(0.86, 1.0, kdP)) * 0.45;
+      pelRY = lerp(0.24, 0.06, lieAmt);
+      torRX = -0.05 * lieAmt + (1 - fall) * -0.3 + rise * 0.35;
+      lUAX = lerp(-0.35, -1.25, lieAmt); lUAZ = lerp(1.05, 0.9, lieAmt); lFAX = -0.5;
+      rUAX = lerp(-0.32, -1.18, lieAmt); rUAZ = lerp(-1.05, -0.9, lieAmt); rFAX = -0.5;
+      j.pelvis.position.y = lerp(standPelY, 0.145, lieAmt);
+      dampJoint(j.thighL, lerp(-0.18, -0.58, lieAmt), 0, 0.04, 18, safeDt);
+      dampJoint(j.shinL, lerp(0.32, 0.92, lieAmt), 0, 0, 18, safeDt);
       dampJoint(j.bootL, -(j.thighL.rotation.x + j.shinL.rotation.x), 0, 0, 18, safeDt);
-      dampJoint(j.thighR, legRTX, 0, -0.04, 18, safeDt);
-      dampJoint(j.shinR, legRSK, 0, 0, 18, safeDt);
+      dampJoint(j.thighR, lerp(-0.08, -0.18, lieAmt), 0, -0.04, 18, safeDt);
+      dampJoint(j.shinR, lerp(0.22, 0.28, lieAmt), 0, 0, 18, safeDt);
       dampJoint(j.bootR, -(j.thighR.rotation.x + j.shinR.rotation.x), 0, 0, 18, safeDt);
     } else {
       if (action === 'victory') {
         const pump = Math.sin(nowSec * 7.2) * 0.5 + 0.5;
-        pelY = standPelY + 0.01;
-        torRX = -0.15;
-        headRX = -0.22;
-        headRY = Math.sin(nowSec * 2.1) * 0.18;
-        lUAX = -2.74 - pump * 0.28; lUAY = 0; lUAZ = leadS * 0.44; lFAX = -0.26 + pump * 0.18; lFAZ = 0;
-        rUAX = -2.70 - (1 - pump) * 0.28; rUAY = 0; rUAZ = rearS * 0.44; rFAX = -0.26 + (1 - pump) * 0.18; rFAZ = 0;
+        torRX = -0.15; headRX = -0.22;
+        lUAX = -2.74 - pump * 0.28; lUAY = 0; lUAZ = 0.44; lFAX = -0.26; lFAZ = 0;
+        rUAX = -2.70 - (1 - pump) * 0.28; rUAY = 0; rUAZ = -0.44; rFAX = -0.26; rFAZ = 0;
         snapLambda = 12;
       } else if (action === 'jab') {
-        // Snappy lead straight synced directly to active hit window (t = 0.31-0.55)
-        const ext = t < 0.30 ? easeOutExpo(t / 0.30) : t < 0.52 ? 1.0 : 1 - easeInOutQuad((t - 0.52) / 0.48);
-        snapLambda = 74;
-        trailLead = (t >= 0.06 && t <= 0.62) ? Math.max(0.32, ext) : 0;
-        pelZ = 0.22 * ext;
-        torRY = -leadS * 0.48 * ext;
-        torRX = 0.12 + 0.20 * ext;
-        headRX = 0.12 * ext;
-        headRY = -(pelRY + torRY) * 0.92;
-        lShZ = 0.12 * ext;
-        lShY = d.shoulderY + 0.030 * ext;
-        lUAX = lerp(-0.96, -1.56, ext);
-        lUAY = lerp(-leadS * 0.24, -leadS * 0.08, ext);
-        lUAZ = lerp(leadS * 0.06, leadS * 0.04, ext);
-        lFAX = lerp(-2.00, -0.05, ext);
-        lFAY = -leadS * 1.48 * ext;
-        lFAZ = lerp(-leadS * 0.22, 0, ext);
-        rUAX = -1.10; rFAX = -2.08;
-        leadFootZ = 0.30;
-      } else if (action === 'cross') {
-        // Explosive rear power straight + full hip torque + heel pivot
-        const ext = t < 0.33 ? easeOutExpo(t / 0.33) : t < 0.54 ? 1.0 : 1 - easeInOutQuad((t - 0.54) / 0.46);
-        snapLambda = 72;
-        legLambda = 48;
-        trailRear = (t >= 0.08 && t <= 0.64) ? Math.max(0.36, ext) : 0;
-        pelZ = 0.28 * ext;
-        pelRY = open * 0.27 - rearS * 0.36 * ext;
-        torRY = -rearS * 0.72 * ext;
-        torRX = 0.12 + 0.28 * ext;
-        headRX = 0.14 * ext;
-        headRY = -(pelRY + torRY) * 0.92;
-        rShZ = 0.15 * ext;
-        rShY = d.shoulderY + 0.038 * ext;
-        rUAX = lerp(-0.96, -1.56, ext);
-        rUAY = lerp(-rearS * 0.24, -rearS * 0.06, ext);
-        rUAZ = lerp(rearS * 0.06, rearS * 0.03, ext);
-        rFAX = lerp(-2.00, -0.05, ext);
-        rFAY = -rearS * 1.56 * ext;
-        rFAZ = lerp(-rearS * 0.22, 0, ext);
-        lUAX = -0.94; lFAX = -1.96;
-        rearBootBias = 0.52 * ext;
-        rearBootYaw = -rearS * 0.42 * ext;
-        leadFootZ = 0.32;
-        if (p.prevAction !== 'cross') spawnFootDust(rig, x, facing, 3);
-      } else if (action === 'hook' || action === 'leadHook' || action === 'rearHook') {
-        const useRear = action === 'rearHook';
-        const s = useRear ? rearS : leadS;
+        // Clear readable windup telegraph (0..0.34) -> explosive straight strike right at player's camera!
         const wind = t < 0.22 ? easeOutCubic(t / 0.22) : 1 - smoothstep(0.22, 0.34, t);
-        const whip = t < 0.20 ? 0 : t < 0.38 ? easeOutExpo((t - 0.20) / 0.18) : t < 0.56 ? 1.0 : 1 - easeInOutQuad((t - 0.56) / 0.44);
-        const active = Math.max(wind * 0.85, whip);
-        snapLambda = 70;
-        legLambda = 48;
-        pelY = standPelY - 0.09 * active;
-        pelZ = 0.22 * whip;
-        pelRY = open * 0.27 + s * 0.22 * wind - s * 0.34 * whip;
-        torRY = s * 0.42 * wind - s * 0.72 * whip;
-        torRZ = -s * 0.18 * whip;
-        torRX = 0.14 + 0.12 * whip;
-        headRY = -(pelRY + torRY) * 0.88;
-
-        const uax = lerp(-0.96, -0.08, active);
-        const uay = lerp(-s * 0.24, s * 0.48 * wind - s * 0.58 * whip, active);
-        const uaz = lerp(s * 0.06, s * 1.48, active);
-        const fax = lerp(-2.00, -1.32, active);
-        const fay = -s * 1.48 * whip;
-        const faz = lerp(-s * 0.22, 0, active);
-
-        if (useRear) {
-          rUAX = uax; rUAY = uay; rUAZ = uaz; rFAX = fax; rFAY = fay; rFAZ = faz;
-          lUAX = -1.10; lFAX = -2.06;
-          trailRear = (t >= 0.16 && t <= 0.66) ? Math.max(0.4, whip) : 0;
+        const ext = t < 0.22 ? 0 : t < 0.40 ? easeOutExpo((t - 0.22) / 0.18) : t < 0.62 ? 1.0 : 1 - easeInOutQuad((t - 0.62) / 0.38);
+        snapLambda = 74;
+        if (hand === 'left') {
+          trailL = (t >= 0.18 && t <= 0.68) ? Math.max(0.35, ext) : 0;
+          pelZ = -0.08 * wind + 0.28 * ext;
+          torRY = 0.22 * wind - 0.52 * ext;
+          torRX = 0.12 + 0.22 * ext;
+          lShZ = -0.05 * wind + 0.14 * ext;
+          lShY = d.shoulderY + 0.03 * ext;
+          lUAX = lerp(lerp(-0.96, -0.74, wind), -1.58, ext);
+          lUAY = lerp(-0.24, -0.06, ext);
+          lUAZ = lerp(0.06, 0.04, ext);
+          lFAX = lerp(-2.00, -0.05, ext);
+          lFAY = -1.48 * ext;
+          lFAZ = lerp(-0.22, 0, ext);
+          rUAX = -1.12; rFAX = -2.08;
         } else {
-          lUAX = uax; lUAY = uay; lUAZ = uaz; lFAX = fax; lFAY = fay; lFAZ = faz;
-          rUAX = -1.10; rFAX = -2.06;
-          trailLead = (t >= 0.16 && t <= 0.66) ? Math.max(0.4, whip) : 0;
+          // Big telegraphed right power straight!
+          trailR = (t >= 0.18 && t <= 0.68) ? Math.max(0.45, ext) : 0;
+          pelZ = -0.10 * wind + 0.34 * ext;
+          pelRY = 0.24 - 0.22 * wind + 0.38 * ext;
+          torRY = -0.34 * wind + 0.76 * ext;
+          torRX = 0.12 + 0.28 * ext;
+          rShZ = -0.06 * wind + 0.16 * ext;
+          rShY = d.shoulderY + 0.04 * ext;
+          rUAX = lerp(lerp(-0.96, -0.68, wind), -1.58, ext);
+          rUAY = lerp(0.24, 0.06, ext);
+          rUAZ = lerp(-0.06, -0.04, ext);
+          rFAX = lerp(-2.02, -0.05, ext);
+          rFAY = 1.54 * ext;
+          rFAZ = lerp(0.22, 0, ext);
+          lUAX = -0.96; lFAX = -1.98;
+          rearBootBias = 0.50 * ext;
+          rearBootYaw = 0.40 * ext;
+          if (p.prevAction !== 'jab') spawnFootDust(rig, x, fx, 3);
         }
-        leadBootBias = 0.28 * whip;
-        if (p.prevAction !== action) spawnFootDust(rig, x, facing, 3);
-      } else if (action === 'uppercut' || action === 'rearUppercut') {
-        const useRear = action === 'rearUppercut';
-        const s = useRear ? rearS : leadS;
-        const dip = t < 0.24 ? easeOutCubic(t / 0.24) : 1 - smoothstep(0.24, 0.37, t);
-        const rise = t < 0.22 ? 0 : t < 0.39 ? easeOutExpo((t - 0.22) / 0.17) : t < 0.54 ? 1.0 : 1 - easeInOutQuad((t - 0.54) / 0.46);
-        snapLambda = 70;
-        legLambda = 54;
-        pelY = standPelY - 0.25 * dip + 0.02 * rise;
-        pelZ = 0.20 * rise;
-        torRX = 0.12 + 0.32 * dip - 0.26 * rise;
-        torRY = s * 0.38 * dip - s * 0.48 * rise;
-        headRY = -(pelRY + torRY) * 0.88;
-
-        const uax = lerp(lerp(-0.96, -0.20, dip), -1.36, rise);
-        const uay = lerp(s * 0.18 * dip, -s * 0.10, rise);
-        const uaz = lerp(s * 0.22 * dip, s * 0.08, rise);
-        const fax = lerp(lerp(-2.00, -1.24, dip), -1.28, rise);
-        const fay = s * 1.44 * rise;
-        const faz = 0;
-
-        if (useRear) {
-          rUAX = uax; rUAY = uay; rUAZ = uaz; rFAX = fax; rFAY = fay; rFAZ = faz;
-          trailRear = (t >= 0.18 && t <= 0.62) ? Math.max(0.42, rise) : 0;
-        } else {
-          lUAX = uax; lUAY = uay; lUAZ = uaz; lFAX = fax; lFAY = fay; lFAZ = faz;
-          trailLead = (t >= 0.18 && t <= 0.62) ? Math.max(0.42, rise) : 0;
-        }
-        rearBootBias = 0.38 * rise;
-        if (p.prevAction !== action) spawnFootDust(rig, x, facing, 4);
-      } else if (action === 'block') {
-        snapLambda = 42;
-        pelY = standPelY - 0.08;
-        torRX = 0.22;
-        headRX = 0.16;
-        lUAX = -1.24; lUAY = -leadS * 0.44; lUAZ = leadS * 0.05; lFAX = -2.06; lFAZ = -leadS * 0.32;
-        rUAX = -1.24; rUAY = -rearS * 0.44; rUAZ = rearS * 0.05; rFAX = -2.06; rFAZ = -rearS * 0.32;
+        headRY = -(pelRY + torRY) * 0.92;
       } else if (action === 'slip') {
-        if (p.prevAction !== 'slip') {
-          p.slipDir = (slipDirInput === -1 || slipDirInput === 0 || slipDirInput === 1)
-            ? slipDirInput
-            : ([-1, 0, 1][p.slipCycle++ % 3]);
-        }
-        const sl = t < 0.20 ? easeOutExpo(t / 0.20) : t < 0.60 ? 1.0 : 1 - easeInOutQuad((t - 0.60) / 0.40);
+        const sl = t < 0.22 ? easeOutExpo(t / 0.22) : t < 0.62 ? 1.0 : 1 - easeInOutQuad((t - 0.62) / 0.38);
         snapLambda = 76;
         legLambda = 64;
         p.slipFlash = Math.max(p.slipFlash, sl);
-        if (p.slipDir === -1) {
-          // Mayweather Pull-Back Shoulder Roll (dramatic lean back + Philly shell!)
-          pelZ = -0.34 * sl;
-          pelY = standPelY - 0.12 * sl;
-          torRX = -0.44 * sl;
-          torRY = -leadS * 0.52 * sl;
-          lShY = d.shoulderY + 0.055 * sl;
-          lShZ = 0.08 * sl;
-          lUAX = -0.58; lFAX = -1.72;
-          rUAX = -1.16; rFAX = -2.14;
-          headRY = -(pelRY + torRY) * 0.92;
-        } else if (p.slipDir === 0) {
-          // Mike Tyson Deep Bob & Weave Duck (boots locked flat via 2-bone IK!)
+        if (slipDirInput === 0) {
+          // Deep duck / pull-back
           pelY = standPelY - 0.34 * sl;
-          pelX = Math.sin(t * Math.PI * 2) * 0.15 * open;
-          torRX = 0.44 * sl;
-          torRZ = Math.sin(t * Math.PI * 2) * 0.24 * sl;
-          headRX = -0.26 * sl;
-          headRY = -(pelRY + torRY) * 0.9;
+          pelZ = -0.24 * sl;
+          torRX = 0.36 * sl;
+          headRX = -0.22 * sl;
         } else {
-          // Sharp Inside Peek-a-Boo Slip off the centerline
-          pelY = standPelY - 0.20 * sl;
-          pelX = 0.24 * sl * open;
-          torRZ = -open * 0.52 * sl;
-          torRY = open * 0.48 * sl;
+          // Unmistakable dramatic left/right weave off centerline
+          const s = slipDirInput; // -1 or +1
+          pelY = standPelY - 0.24 * sl;
+          pelX = -s * 0.32 * sl;
+          torRZ = s * 0.52 * sl;
+          torRY = -s * 0.42 * sl;
           torRX = 0.26 * sl;
-          headRZ = open * 0.22 * sl;
+          headRZ = -s * 0.24 * sl;
           headRY = -(pelRY + torRY) * 0.9;
         }
-      } else if (action === 'dash') {
-        const dashDir = dashDirInput === 1 || dashDirInput === -1 ? dashDirInput : Math.sign(rawVx) || -facing;
-        const fwdDash = dashDir * facing > 0;
-        const burst = t < 0.22 ? easeOutExpo(t / 0.22) : 1 - easeInOutQuad((t - 0.22) / 0.78);
-        snapLambda = 78;
-        legLambda = 68;
-        pelY = standPelY - 0.10 * burst + Math.sin(t * Math.PI) * 0.05;
-        if (fwdDash) {
-          torRX = 0.42 * burst;
-          pelZ = 0.16 * burst;
-          leadFootZ = 0.36; rearFootZ = -0.34;
-          rearBootBias = 0.48 * burst;
-        } else {
-          torRX = -0.28 * burst;
-          pelZ = -0.14 * burst;
-          leadFootZ = 0.18; rearFootZ = -0.38;
-          leadBootBias = 0.34 * burst;
-        }
-        if (p.prevAction !== 'dash') spawnFootDust(rig, x, dashDir, 5);
-      } else if (action === 'hit' || action === 'hitstun' || action === 'guard_break') {
+      } else if (action === 'hitstun') {
         const kick = 1 - easeInOutQuad(t);
         snapLambda = 78;
-        pelZ = -0.16 * kick;
-        torRX = -0.28 * kick;
-        torRY = -open * 0.24 * kick;
+        pelZ = -0.18 * kick;
+        torRX = -0.30 * kick;
         neckRX = -0.28 * kick;
-        headRX = -0.46 * kick;
-        headRY = open * 0.54 * kick;
-        lUAX = -0.78; lFAX = -1.48; lFAY = 0;
-        rUAX = -0.74; rFAX = -1.42; rFAY = 0;
+        headRX = -0.50 * kick;
+        headRY = 0.48 * kick;
+        lUAX = -0.76; lFAX = -1.44;
+        rUAX = -0.74; rFAX = -1.42;
       }
 
-      if (rockedAmt > 0.02 || action === 'rocked') {
-        const ra = action === 'rocked' ? 1 : rockedAmt;
-        const w1 = Math.sin(nowSec * 3.8 + p.bobPhase);
-        const w2 = Math.cos(nowSec * 2.5 + p.bobPhase);
-        torRZ = lerp(torRZ, w1 * 0.24, ra * 0.85);
-        torRX = lerp(torRX, 0.18 + w2 * 0.12, ra * 0.7);
-        headRZ = lerp(headRZ, -w1 * 0.30, ra * 0.85);
-        headRY += w2 * 0.36 * ra;
-        lUAX = lerp(lUAX, -0.48 + w1 * 0.14, ra * 0.8);
-        lFAX = lerp(lFAX, -1.18, ra * 0.8);
-        rUAX = lerp(rUAX, -0.44 - w1 * 0.14, ra * 0.8);
-        rFAX = lerp(rFAX, -1.14, ra * 0.8);
-        pelY -= 0.05 * ra;
-      }
-
-      // Ground-locked 2-Bone Analytical Leg IK (zero boot sinking!)
       j.pelvis.position.x = damp(j.pelvis.position.x, pelX, snapLambda, safeDt);
       j.pelvis.position.y = damp(j.pelvis.position.y, clamp(pelY, 0.52, standPelY + 0.06), legLambda, safeDt);
-
       const hipY = j.pelvis.position.y - 0.05;
-      const lIsLead = leadKey === 'L';
-      const footLZ = lIsLead ? leadFootZ : rearFootZ;
-      const footRZ = lIsLead ? rearFootZ : leadFootZ;
-      const liftL = lIsLead ? leadFootLift : rearFootLift;
-      const liftR = lIsLead ? rearFootLift : leadFootLift;
-      const biasL = lIsLead ? leadBootBias : rearBootBias;
-      const biasR = lIsLead ? rearBootBias : leadBootBias;
-      const yawL = lIsLead ? leadBootYaw : rearBootYaw;
-      const yawR = lIsLead ? rearBootYaw : leadBootYaw;
+      const footLY = d.ankleToSole + leadFootLift + 0.115 * Math.sin(Math.max(0, leadBootBias));
+      const footRY = d.ankleToSole + rearFootLift + 0.115 * Math.sin(Math.max(0, rearBootBias));
 
-      const footLY = d.ankleToSole + liftL + 0.115 * Math.sin(Math.max(0, biasL));
-      const footRY = d.ankleToSole + liftR + 0.115 * Math.sin(Math.max(0, biasR));
-
-      solveLegIK(hipY, pelZ, footLY, footLZ, d.thighLen, d.shinLen, _ikL);
-      solveLegIK(hipY, pelZ, footRY, footRZ, d.thighLen, d.shinLen, _ikR);
+      solveLegIK(hipY, pelZ, footLY, leadFootZ, d.thighLen, d.shinLen, _ikL);
+      solveLegIK(hipY, pelZ, footRY, rearFootZ, d.thighLen, d.shinLen, _ikR);
 
       dampJoint(j.thighL, _ikL.thighX, 0, 0.04, legLambda, safeDt);
       dampJoint(j.shinL, _ikL.shinX, 0, 0, legLambda, safeDt);
-      dampJoint(j.bootL, -(j.thighL.rotation.x + j.shinL.rotation.x) + biasL, yawL, 0, legLambda, safeDt);
+      dampJoint(j.bootL, -(j.thighL.rotation.x + j.shinL.rotation.x) + leadBootBias, 0, 0, legLambda, safeDt);
 
       dampJoint(j.thighR, _ikR.thighX, 0, -0.04, legLambda, safeDt);
       dampJoint(j.shinR, _ikR.shinX, 0, 0, legLambda, safeDt);
-      dampJoint(j.bootR, -(j.thighR.rotation.x + j.shinR.rotation.x) + biasR, yawR, 0, legLambda, safeDt);
+      dampJoint(j.bootR, -(j.thighR.rotation.x + j.shinR.rotation.x) + rearBootBias, rearBootYaw, 0, legLambda, safeDt);
     }
 
     p.prevAction = action;
-
-    // Smooth upper-body integration
     j.pelvis.position.z = damp(j.pelvis.position.z, pelZ, snapLambda, safeDt);
     dampJoint(j.pelvis, pelRX, pelRY, pelRZ, snapLambda, safeDt);
     dampJoint(j.torso, torRX, torRY, torRZ, snapLambda, safeDt);
     dampJoint(j.neck, neckRX, neckRY, 0, snapLambda, safeDt);
     dampJoint(j.head, headRX, headRY, headRZ, snapLambda, safeDt);
 
-    const lSh = leadKey === 'L' ? j.shoulderL : j.shoulderR;
-    const rSh = rearKey === 'L' ? j.shoulderL : j.shoulderR;
-    const lUA = leadKey === 'L' ? j.upperArmL : j.upperArmR;
-    const rUA = rearKey === 'L' ? j.upperArmL : j.upperArmR;
-    const lFA = leadKey === 'L' ? j.forearmL : j.forearmR;
-    const rFA = rearKey === 'L' ? j.forearmL : j.forearmR;
-
-    lSh.position.z = damp(lSh.position.z, lShZ, 56, safeDt);
-    rSh.position.z = damp(rSh.position.z, rShZ, 56, safeDt);
-    lSh.position.y = damp(lSh.position.y, lShY, 56, safeDt);
-    rSh.position.y = damp(rSh.position.y, rShY, 56, safeDt);
-    dampJoint(lUA, lUAX, lUAY, lUAZ, snapLambda, safeDt);
-    dampJoint(lFA, lFAX, lFAY, lFAZ, snapLambda, safeDt);
-    dampJoint(rUA, rUAX, rUAY, rUAZ, snapLambda, safeDt);
-    dampJoint(rFA, rFAX, rFAY, rFAZ, snapLambda, safeDt);
+    j.shoulderL.position.z = damp(j.shoulderL.position.z, lShZ, 56, safeDt);
+    j.shoulderR.position.z = damp(j.shoulderR.position.z, rShZ, 56, safeDt);
+    j.shoulderL.position.y = damp(j.shoulderL.position.y, lShY, 56, safeDt);
+    j.shoulderR.position.y = damp(j.shoulderR.position.y, rShY, 56, safeDt);
+    dampJoint(j.upperArmL, lUAX, lUAY, lUAZ, snapLambda, safeDt);
+    dampJoint(j.forearmL, lFAX, lFAY, lFAZ, snapLambda, safeDt);
+    dampJoint(j.upperArmR, rUAX, rUAY, rUAZ, snapLambda, safeDt);
+    dampJoint(j.forearmR, rFAX, rFAY, rFAZ, snapLambda, safeDt);
 
     rig.parts.torsoMeshGrp.scale.z = rig.arch.torsoDepth * (1 + breath);
 
-    // Hit Flash, Slip Flash & Adrenaline / Counter Aura
+    // Hit flash, telegraph glint & counter glow
     const rawHitFlash = fState.hitFlash ? clamp(Number(fState.hitFlash), 0, 1) : 0;
     p.hitFlashSm = rawHitFlash > p.hitFlashSm ? rawHitFlash : damp(p.hitFlashSm, 0, 12, safeDt);
     p.slipFlash = damp(p.slipFlash, 0, 9.5, safeDt);
 
     if (p.hitFlashSm > 0.01) {
       rig.mats.skinMat.emissive.setRGB(1.0, 0.88, 0.78);
-      rig.mats.skinMat.emissiveIntensity = p.hitFlashSm * 0.72;
-      rig.mats.trunkMat.emissive.setRGB(1.0, 0.92, 0.85);
-      rig.mats.trunkMat.emissiveIntensity = p.hitFlashSm * 0.45;
+      rig.mats.skinMat.emissiveIntensity = p.hitFlashSm * 0.75;
     } else {
       rig.mats.skinMat.emissiveIntensity = 0;
-      rig.mats.trunkMat.emissiveIntensity = 0;
     }
 
-    const adren = clamp(fState.adrenaline ?? 0, 0, 1);
     const counter = fState.counterWindow ? clamp(Number(fState.counterWindow), 0, 1) : 0;
-    const auraTarget = Math.max(counter * 1.15, adren > 0.55 ? (adren - 0.55) * 1.9 : 0);
-    p.adrenSm = damp(p.adrenSm, auraTarget, 14, safeDt);
+    const telegraph = action === 'jab' && t < 0.30 ? (1 - t / 0.30) * 0.9 : 0;
+    const auraTarget = Math.max(counter * 1.15, telegraph);
+    p.adrenSm = damp(p.adrenSm, auraTarget, 18, safeDt);
 
-    const pulse = 0.86 + Math.sin(nowSec * 14) * 0.14;
     if (counter > 0.05) {
-      rig.mats.gloveAuraMat.uniforms.uColor.value.setRGB(1.0, 0.90, 0.34);
+      rig.mats.gloveAuraMat.uniforms.uColor.value.setRGB(1.0, 0.90, 0.30);
       rig.mats.bodyAuraMat.uniforms.uColor.value.setRGB(1.0, 0.84, 0.25);
     } else if (p.slipFlash > 0.08) {
       rig.mats.bodyAuraMat.uniforms.uColor.value.setRGB(0.28, 0.92, 1.0);
     } else {
-      rig.mats.gloveAuraMat.uniforms.uColor.value.setRGB(1.0, 0.76, 0.18);
-      rig.mats.bodyAuraMat.uniforms.uColor.value.setRGB(1.0, 0.76, 0.18);
+      rig.mats.gloveAuraMat.uniforms.uColor.value.setRGB(1.0, 0.32, 0.32);
     }
-
-    rig.mats.gloveAuraMat.uniforms.uPower.value = p.adrenSm * pulse;
-    rig.mats.bodyAuraMat.uniforms.uPower.value = Math.max(p.slipFlash * 0.95, counter * 0.65);
-    rig.mats.wristRingMat.opacity = clamp(p.adrenSm * 0.78 * pulse, 0, 0.95);
-    const ringScale = 0.95 + Math.sin(nowSec * 12) * 0.08 + counter * 0.22;
-    rig.parts.armL.auraRing.scale.setScalar(ringScale);
-    rig.parts.armR.auraRing.scale.setScalar(ringScale);
+    rig.mats.gloveAuraMat.uniforms.uPower.value = p.adrenSm;
+    rig.mats.bodyAuraMat.uniforms.uPower.value = Math.max(p.slipFlash * 0.95, counter * 0.55);
+    rig.mats.wristRingMat.opacity = clamp(p.adrenSm * 0.75, 0, 0.9);
     rig.parts.armL.auraRing.visible = rig.mats.wristRingMat.opacity > 0.02;
     rig.parts.armR.auraRing.visible = rig.mats.wristRingMat.opacity > 0.02;
 
-    if (hpRatio < 0.25 && !isKd && action === 'idle') {
-      j.torso.rotation.x += 0.07;
-    }
-
-    // Update 3D Glove Motion Trail Ribbons + Ghost Afterimages + Rosin Dust
     j.root.updateMatrixWorld(true);
     const trC = counter > 0.05
       ? [1.0, 0.86, 0.26]
-      : p.slipFlash > 0.12
-        ? [0.35, 0.92, 1.0]
-        : [rig.kit.emissive.r, rig.kit.emissive.g, rig.kit.emissive.b];
-    const activeL = leadKey === 'L' ? trailLead : trailRear;
-    const activeR = leadKey === 'R' ? trailLead : trailRear;
-    updateSingleTrail(rig.trailL, rig.parts.armL.knuckleAnchor, rig.parts.armL.cuffAnchor, rig.parts.armL.gloveMain, activeL, trC[0], trC[1], trC[2], safeDt);
-    updateSingleTrail(rig.trailR, rig.parts.armR.knuckleAnchor, rig.parts.armR.cuffAnchor, rig.parts.armR.gloveMain, activeR, trC[0], trC[1], trC[2], safeDt);
+      : [rig.kit.emissive.r, rig.kit.emissive.g, rig.kit.emissive.b];
+    updateSingleTrail(rig.trailL, rig.parts.armL.knuckleAnchor, rig.parts.armL.cuffAnchor, rig.parts.armL.gloveMain, trailL, trC[0], trC[1], trC[2], safeDt);
+    updateSingleTrail(rig.trailR, rig.parts.armR.knuckleAnchor, rig.parts.armR.cuffAnchor, rig.parts.armR.gloveMain, trailR, trC[0], trC[1], trC[2], safeDt);
     updateFootDust(rig, safeDt, cameraRef);
   }
 
@@ -3365,19 +3363,19 @@
 
   function createCameraState() {
     return {
-      pos: new THREE.Vector3(0, 1.80, 5.2),
-      look: new THREE.Vector3(0, 1.22, 0),
-      targetPos: new THREE.Vector3(0, 1.80, 5.2),
-      targetLook: new THREE.Vector3(0, 1.22, 0),
-      fov: 40,
+      pos: new THREE.Vector3(0, 1.62, 1.8),
+      look: new THREE.Vector3(0, 1.46, -1.4),
+      fov: 64,
       fovKick: 0,
-      dodgeX: 0,
+      slipLat: 0,
+      slipDrop: 0,
+      slipRoll: 0,
       trauma: 0,
       shakeDirX: 0,
       shakeDirY: 0,
       hitstopTimer: 0,
-      koOrbitTimer: 0,
-      dutchRoll: 0,
+      bobPhase: 0,
+      walkSm: 0,
     };
   }
 
@@ -3385,95 +3383,129 @@
     camState.trauma = clamp(camState.trauma + amount, 0, 1.0);
     camState.shakeDirX = clamp(dirX, -1, 1);
     camState.shakeDirY = clamp(dirY, -1, 1);
-    camState.fovKick = amount >= 0.45
-      ? -clamp(amount * 5.8, 0, 5.5)
-      : Math.max(camState.fovKick, amount * 2.2);
+    camState.fovKick = amount >= 0.40
+      ? -clamp(amount * 6.5, 0, 6.5)
+      : Math.max(camState.fovKick, amount * 2.5);
   }
 
   function triggerHitstop(camState, sec = 0.06) {
     camState.hitstopTimer = Math.max(camState.hitstopTimer, sec);
   }
 
-  function updateCamera(camera, camState, p1, p2, mode, dt, nowSec) {
+  // TRUE FIRST-PERSON 360° BOXING CAMERA!
+  function updateCamera(camera, camState, me, opp, mode, dt, nowSec) {
     const safeDt = clamp(dt, 0, 0.05);
-    const x1 = p1 ? p1.x : -1.05;
-    const x2 = p2 ? p2.x : 1.05;
-    const midX = (x1 + x2) * 0.5;
-    const sep = Math.abs(x1 - x2);
-    let targetFov = 40;
-    let targetRoll = 0;
+    const mx = me ? me.x : 0;
+    const mz = me ? me.z : 1.45;
+    const ox = opp ? opp.x : 0;
+    const oz = opp ? opp.z : -1.45;
 
-    if (mode === 'menu' || mode === 'lobby') {
-      camState.koOrbitTimer = 0;
-      const ang = Math.sin(nowSec * 0.24) * 0.55;
-      const rad = 4.35 + Math.cos(nowSec * 0.20) * 0.28;
-      camState.targetPos.set(Math.sin(ang) * rad, 1.56 + Math.sin(nowSec * 0.34) * 0.14, Math.cos(ang) * rad);
-      camState.targetLook.set(midX, 1.22, 0);
-      targetFov = 39;
-    } else if (mode === 'knockdown' || mode === 'ko') {
-      camState.koOrbitTimer += safeDt;
-      const downed = (p1 && p1.knockedDown) ? p1 : (p2 && p2.knockedDown) ? p2 : p2;
-      const focusX = downed ? downed.x : midX;
-      const whip = easeOutCubic(clamp(camState.koOrbitTimer / 1.4, 0, 1));
-      const ang = -0.35 + whip * 1.15 + camState.koOrbitTimer * 0.28;
-      const rad = lerp(4.4, 2.95, whip);
-      camState.targetPos.set(
-        focusX + Math.sin(ang) * rad,
-        lerp(1.85, 1.16 + Math.sin(nowSec * 0.8) * 0.12, whip),
-        Math.cos(ang) * rad
-      );
-      camState.targetLook.set(focusX, 0.55, 0);
-      targetFov = mode === 'ko' ? 35 : 37;
-      targetRoll = Math.sin(ang) * 0.075;
-    } else if (mode === 'victory') {
-      camState.koOrbitTimer += safeDt;
-      const winner = (p1 && (p1.hp ?? 1) >= (p2 ? p2.hp ?? 0 : 0)) ? p1 : p2;
-      const focusX = winner ? winner.x : midX;
-      const ang = camState.koOrbitTimer * 0.42;
-      camState.targetPos.set(focusX + Math.sin(ang) * 3.65, 1.38 + Math.sin(nowSec * 0.5) * 0.15, Math.cos(ang) * 3.65);
-      camState.targetLook.set(focusX, 1.46, 0);
-      targetFov = 38;
-    } else {
-      camState.koOrbitTimer = 0;
-      const aspectPad = camera.aspect < 1.05 ? lerp(1.0, 1.42, clamp((1.05 - camera.aspect) / 0.55, 0, 1)) : 1.0;
-      const dist = clamp(3.15 + sep * 0.62, 3.65, 5.85) * aspectPad;
-      const ropePush = Math.sign(midX) * Math.max(0, Math.abs(midX) - 1.35) * 0.48;
-      const slipShift = (p1 && p1.action === 'slip' ? -0.18 : 0) + (p2 && p2.action === 'slip' ? 0.18 : 0);
-      camState.dodgeX = damp(camState.dodgeX, slipShift, 8.0, safeDt);
-      const camX = clamp(midX * 0.88 - ropePush * 0.35 + camState.dodgeX, -3.3, 3.3);
-      const camY = clamp(1.48 + (dist - 3.65) * 0.20, 1.48, 2.04);
+    const dx = ox - mx;
+    const dz = oz - mz;
+    const dist = Math.max(0.5, Math.hypot(dx, dz));
+    const fx = dx / dist;
+    const fz = dz / dist;
+    const rx = -fz;
+    const rz = fx;
 
-      camState.targetPos.set(camX, camY, dist);
-      camState.targetLook.set(midX * 0.96, 1.21, 0);
-      targetFov = clamp(36.5 + sep * 1.35, 37, 43) + camState.fovKick;
+    const spd = me ? Math.hypot(me.vx || 0, me.vz || 0) : 0;
+    camState.walkSm = damp(camState.walkSm, clamp(spd / 4.2, 0, 1), 10, safeDt);
+    camState.bobPhase += safeDt * (6.2 + camState.walkSm * 5.2);
+
+    // Slip head-weave camera displacement & roll!
+    let tSlipLat = 0, tSlipDrop = 0, tSlipRoll = 0;
+    if (me && me.action === 'slip') {
+      const dur = Math.max(0.08, me.actionDur || 0.34);
+      const t = clamp((me.actionTime || 0) / dur, 0, 1);
+      const sl = t < 0.22 ? easeOutExpo(t / 0.22) : t < 0.62 ? 1.0 : 1 - easeInOutQuad((t - 0.62) / 0.38);
+      if (me.slipDir === 0) {
+        tSlipDrop = 0.42 * sl;
+      } else {
+        tSlipLat = me.slipDir * 0.42 * sl;
+        tSlipDrop = 0.22 * sl;
+        tSlipRoll = -me.slipDir * 0.26 * sl; // dramatic 15° head tilt!
+      }
     }
 
-    camState.fovKick = damp(camState.fovKick, 0, 9.5, safeDt);
-    const followLambda = mode === 'knockdown' || mode === 'ko' ? 5.2 : 8.8;
-    camState.pos.x = damp(camState.pos.x, camState.targetPos.x, followLambda, safeDt);
-    camState.pos.y = damp(camState.pos.y, camState.targetPos.y, followLambda, safeDt);
-    camState.pos.z = damp(camState.pos.z, camState.targetPos.z, followLambda, safeDt);
+    camState.slipLat = damp(camState.slipLat, tSlipLat, 28, safeDt);
+    camState.slipDrop = damp(camState.slipDrop, tSlipDrop, 28, safeDt);
+    camState.slipRoll = damp(camState.slipRoll, tSlipRoll, 24, safeDt);
+    camState.fovKick = damp(camState.fovKick, 0, 10, safeDt);
 
-    camState.look.x = damp(camState.look.x, camState.targetLook.x, 10.5, safeDt);
-    camState.look.y = damp(camState.look.y, camState.targetLook.y, 10.5, safeDt);
-    camState.look.z = damp(camState.look.z, camState.targetLook.z, 10.5, safeDt);
+    let targetPosX, targetPosY, targetPosZ;
+    let targetLookX, targetLookY, targetLookZ;
+    let targetFov = 64 + camState.fovKick;
 
-    camState.fov = damp(camState.fov, targetFov, 7.5, safeDt);
-    camState.dutchRoll = damp(camState.dutchRoll, targetRoll, 4.5, safeDt);
+    if (mode === 'menu' || mode === 'lobby') {
+      // Crisp first-person ring view looking across at the live shadowboxing opponent
+      const sway = Math.sin(nowSec * 0.55) * 0.35;
+      targetPosX = mx + rx * sway;
+      targetPosY = 1.58 + Math.sin(nowSec * 1.1) * 0.04;
+      targetPosZ = mz + 0.35;
+      targetLookX = ox;
+      targetLookY = 1.38;
+      targetLookZ = oz;
+      targetFov = 58;
+    } else if (me && (me.knockedDown || me.action === 'down')) {
+      // YOU got knocked down: camera drops onto canvas looking up at opponent & arena lights!
+      const kdP = clamp(me.kdProgress || 0, 0, 1);
+      const fall = smoothstep(0.05, 0.35, kdP);
+      const rise = smoothstep(0.65, 1.0, kdP);
+      const lie = fall * (1 - rise);
+      targetPosX = mx - fx * 0.35 * lie;
+      targetPosY = lerp(1.56, 0.28, lie);
+      targetPosZ = mz - fz * 0.35 * lie;
+      targetLookX = ox;
+      targetLookY = lerp(1.42, 2.15, lie);
+      targetLookZ = oz;
+      targetFov = 68;
+      tSlipRoll = 0.22 * lie;
+    } else {
+      // Active First-Person Boxing!
+      const bobY = Math.abs(Math.cos(camState.bobPhase)) * (0.015 + camState.walkSm * 0.032);
+      const bobX = Math.sin(camState.bobPhase * 0.5) * (0.012 + camState.walkSm * 0.028);
+      // Slight punch lunge camera commitment
+      let lunge = 0;
+      if (me && me.action === 'jab') {
+        const dur = Math.max(0.08, me.actionDur || 0.34);
+        const t = clamp((me.actionTime || 0) / dur, 0, 1);
+        const ext = t < 0.30 ? easeOutExpo(t / 0.30) : t < 0.54 ? 1.0 : 1 - easeInOutQuad((t - 0.54) / 0.46);
+        lunge = 0.14 * ext;
+      }
+
+      targetPosX = mx + rx * (camState.slipLat + bobX) + fx * lunge;
+      targetPosY = 1.60 - camState.slipDrop + bobY;
+      targetPosZ = mz + rz * (camState.slipLat + bobX) + fz * lunge;
+
+      const oppDown = opp && (opp.knockedDown || opp.action === 'down');
+      targetLookX = ox;
+      targetLookY = oppDown ? 0.48 : 1.44;
+      targetLookZ = oz;
+    }
+
+    const follow = mode === 'menu' || mode === 'lobby' ? 6 : 26;
+    camState.pos.x = damp(camState.pos.x, targetPosX, follow, safeDt);
+    camState.pos.y = damp(camState.pos.y, targetPosY, follow, safeDt);
+    camState.pos.z = damp(camState.pos.z, targetPosZ, follow, safeDt);
+
+    camState.look.x = damp(camState.look.x, targetLookX, 24, safeDt);
+    camState.look.y = damp(camState.look.y, targetLookY, 24, safeDt);
+    camState.look.z = damp(camState.look.z, targetLookZ, 24, safeDt);
+    camState.fov = damp(camState.fov, targetFov, 12, safeDt);
 
     let sx = 0, sy = 0, sr = 0;
     if (camState.trauma > 0.001) {
       const sh = camState.trauma * camState.trauma;
-      sx = (Math.sin(nowSec * 67.3) * 0.14 + camState.shakeDirX * 0.22) * sh;
-      sy = (Math.cos(nowSec * 79.1) * 0.10 + camState.shakeDirY * 0.14) * sh;
-      sr = Math.sin(nowSec * 53.7) * 0.022 * sh;
-      camState.trauma = Math.max(0, camState.trauma - safeDt * 2.65);
+      sx = (Math.sin(nowSec * 71.3) * 0.09 + camState.shakeDirX * 0.12) * sh;
+      sy = (Math.cos(nowSec * 83.1) * 0.07 + camState.shakeDirY * 0.09) * sh;
+      sr = Math.sin(nowSec * 57.7) * 0.045 * sh;
+      camState.trauma = Math.max(0, camState.trauma - safeDt * 3.0);
     }
 
-    camera.position.set(camState.pos.x + sx, camState.pos.y + sy, camState.pos.z);
-    camera.lookAt(camState.look.x + sx * 0.35, camState.look.y + sy * 0.35, camState.look.z);
-    camera.rotation.z += camState.dutchRoll + sr;
-    if (Math.abs(camera.fov - camState.fov) > 0.02) {
+    camera.position.set(camState.pos.x + rx * sx, camState.pos.y + sy, camState.pos.z + rz * sx);
+    camera.lookAt(camState.look.x, camState.look.y, camState.look.z);
+    camera.rotation.z += camState.slipRoll + sr;
+    if (Math.abs(camera.fov - camState.fov) > 0.04) {
       camera.fov = camState.fov;
       camera.updateProjectionMatrix();
     }
@@ -3489,6 +3521,9 @@
     createBoxerRig,
     applyBoxerLook,
     updateBoxerPose,
+    createFirstPersonGloves,
+    applyFirstPersonKit,
+    updateFirstPersonGloves,
     createHitFxPool,
     spawnHitFx,
     updateHitFx,

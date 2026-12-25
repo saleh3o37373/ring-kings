@@ -2747,3 +2747,181 @@ body[data-mode="menu"] .rail-panel--right {
   .rail-panel--left { margin-top: 34dvh; }
   .controls-grid { grid-template-columns: 1fr; }
 }
+
+
+/* ============================================================================
+   RING KINGS v7 — First-Person 1v1 Minimal Menu, Reticle & 2-Button Touch UI
+   ============================================================================ */
+body[data-mode="menu"] .fp-menu-card,
+body[data-mode="menu"] .fp-menu-controls {
+  pointer-events: auto;
+}
+
+.fp-menu-card {
+  position: absolute;
+  top: 50%;
+  right: max(28px, env(safe-area-inset-right));
+  width: clamp(320px, 27vw, 390px);
+  max-height: calc(100dvh - 110px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 20px 20px 18px;
+  background: linear-gradient(160deg, rgba(14, 17, 29, 0.86) 0%, rgba(8, 9, 14, 0.92) 100%);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow:
+    inset 0 0 0 1px rgba(245, 184, 46, 0.34),
+    inset 0 3px 0 var(--gold),
+    0 24px 60px rgba(0, 0, 0, 0.62);
+  clip-path: var(--chamfer-lg);
+  transform: translate(32px, -50%);
+  opacity: 0;
+  transition: transform 0.45s var(--ease-out), opacity 0.35s ease;
+}
+.fp-menu-card::-webkit-scrollbar { display: none; }
+body[data-mode="menu"] .fp-menu-card {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+.fp-brand { text-align: left; }
+.fp-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 900;
+  font-size: 2.35rem;
+  line-height: 0.92;
+  letter-spacing: 0.05em;
+  background: linear-gradient(180deg, #fff 0%, #f1f5f9 50%, var(--gold) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.fp-sub {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--gold-bright);
+}
+
+.fp-field { display: flex; flex-direction: column; gap: 6px; }
+.fp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 14px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+  clip-path: var(--chamfer-sm);
+}
+.fp-section--online {
+  background: radial-gradient(ellipse at 50% 0%, rgba(245, 184, 46, 0.14) 0%, rgba(255, 255, 255, 0.03) 70%);
+  box-shadow: inset 0 0 0 1px rgba(245, 184, 46, 0.32);
+}
+.fp-section--online.is-invited {
+  box-shadow: inset 0 0 0 2px var(--gold-bright), 0 0 28px rgba(245, 184, 46, 0.4);
+  animation: invite-pulse 1.5s ease-in-out infinite;
+}
+.fp-section--online .join-inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+}
+
+.fp-menu-controls {
+  position: absolute;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 18px;
+  background: rgba(8, 9, 14, 0.78);
+  backdrop-filter: blur(14px);
+  box-shadow: inset 0 0 0 1px var(--line-mid), 0 12px 32px rgba(0, 0, 0, 0.5);
+  clip-path: var(--chamfer-sm);
+  white-space: nowrap;
+}
+
+.fp-submeter-single { grid-template-columns: 1fr; }
+
+/* First-Person Focus Reticle */
+.fp-reticle {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.fp-reticle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.65);
+  transform: translate(-50%, -50%);
+}
+.fp-reticle.is-in-range {
+  border-color: rgba(255, 72, 92, 0.85);
+  transform: translate(-50%, -50%) scale(1.18);
+}
+.fp-reticle.is-counter {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 18px var(--gold-glow);
+  transform: translate(-50%, -50%) scale(1.45);
+}
+.fp-reticle.is-counter::after {
+  background: var(--gold-bright);
+}
+
+/* Simple Mobile Touch D-Pad + Huge JAB & SLIP Buttons */
+.fp-touch {
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.fp-dpad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.fp-dpad-mid {
+  display: flex;
+  gap: 34px;
+}
+.fp-touch-actions {
+  display: flex;
+  gap: 12px;
+}
+.fp-btn-big {
+  width: 82px !important;
+  height: 82px !important;
+  font-size: 1rem !important;
+}
+
+@media (max-width: 760px) {
+  .fp-menu-card {
+    position: static;
+    width: auto;
+    max-height: none;
+    transform: none !important;
+    opacity: 1;
+    margin: 34dvh 14px 16px;
+  }
+  .fp-menu-controls { display: none; }
+}

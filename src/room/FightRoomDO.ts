@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  canCancelAction,
+  canPerformAction,
   createMatch,
   isActiveMatchPhase,
   otherSide,
@@ -9,11 +9,9 @@ import {
 } from '../game/engine';
 import {
   SIM,
-  isActiveMove,
-  isArchetypeId,
+  isActionMove,
   isKitId,
-  isSlipStyle,
-  type ActiveMove,
+  type ActionMove,
   type CombatEvent,
   type FighterConfig,
   type FighterInput,
@@ -21,10 +19,9 @@ import {
   type MatchSnapshot,
   type MatchState,
   type Side,
-  type SlipStyle,
 } from '../game/types';
 
-const TICK_MS = 33; // ~30Hz server broadcast (2 × 1/60s substeps per tick)
+const TICK_MS = 33; // ~30Hz broadcast (2 x 1/60s authoritative substeps per tick)
 const ACTION_BUFFER_SUBSTEPS = 9; // 150ms forgiveness window
 const MAX_ACTION_QUEUE = 4;
 const MAX_MASH_QUEUE = 3;
@@ -41,7 +38,6 @@ export interface FightRoomEnv {
 export interface PlayerMeta {
   side: Side;
   name: string;
-  archetype: FighterConfig['archetype'];
   kit: FighterConfig['kit'];
   ready: boolean;
   rematch: boolean;
@@ -86,56 +82,42 @@ export type ServerMessage =
     };
 
 interface QueuedAction {
-  action: ActiveMove;
-  dashDir?: -1 | 1;
-  slipStyle?: SlipStyle;
+  action: ActionMove;
+  slipDir?: -1 | 0 | 1;
   ttl: number;
 }
 
 interface SlotState {
   ws: WebSocket;
   meta: PlayerMeta;
-  moveX: number;
-  block: boolean;
+  moveF: number;
+  moveS: number;
   actionQueue: QueuedAction[];
   mashQueue: number;
   lastMashAt: number;
   lastSeq: number;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function sanitizeName(raw: unknown, side: Side): string {
   const fallback = side === 0 ? 'RED CORNER' : 'BLUE CORNER';
   if (typeof raw !== 'string') return fallback;
   const cleaned = raw
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[^a-zA-Z0-9 _.-]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, MAX_NAME_LEN);
+    .slice(0, MAX_NAME_LEN)
+    .toUpperCase();
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
-function parseMetaAttachment(raw: unknown): PlayerMeta | null {
-  if (!isRecord(raw)) return null;
-  if (raw.side !== 0 && raw.side !== 1) return null;
-  const side: Side = raw.side;
-  return {
-    side,
-    name: sanitizeName(raw.name, side),
-    archetype: isArchetypeId(raw.archetype) ? raw.archetype : 'technician',
-    kit: isKitId(raw.kit) ? raw.kit : side === 0 ? 'crimson' : 'cobalt',
-    ready: raw.ready === true,
-    rematch: raw.rematch === true,
-  };
-}
-
-function parseJsonObject(text: string): Record<string, unknown> | null {
+function parseJsonObject(raw: string): Record<string, unknown> | null {
+  if (raw.length > 4096) return null;
   try {
-    const parsed: unknown = JSON.parse(text);
-    return isRecord(parsed) ? parsed : null;
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -149,21 +131,27 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
 
   constructor(ctx: DurableObjectState, env: FightRoomEnv) {
     super(ctx, env);
-    this.restoreSlots();
+    this.restoreFromHibernation();
   }
 
-  private restoreSlots(): void {
+  private restoreFromHibernation(): void {
     const sockets = this.ctx.getWebSockets(PLAYER_TAG);
     for (const ws of sockets) {
-      if (ws.readyState !== WebSocket.OPEN) continue;
-      const meta = parseMetaAttachment(ws.deserializeAttachment());
-      if (!meta) continue;
-      if (this.slots[meta.side] !== null) continue;
-      this.slots[meta.side] = {
+      const att = ws.deserializeAttachment() as Partial<PlayerMeta> | null;
+      if (!att || (att.side !== 0 && att.side !== 1)) continue;
+      if (this.slots[att.side] !== null) continue;
+      const meta: PlayerMeta = {
+        side: att.side,
+        name: sanitizeName(att.name, att.side),
+        kit: isKitId(att.kit) ? att.kit : att.side === 0 ? 'crimson' : 'cobalt',
+        ready: Boolean(att.ready),
+        rematch: Boolean(att.rematch),
+      };
+      this.slots[att.side] = {
         ws,
         meta,
-        moveX: 0,
-        block: false,
+        moveF: 0,
+        moveS: 0,
         actionQueue: [],
         mashQueue: 0,
         lastMashAt: 0,
@@ -173,19 +161,38 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
   }
 
   private reconcileSlots(): void {
+    const active = new Set(this.ctx.getWebSockets(PLAYER_TAG));
     for (const side of [0, 1] as const) {
       const slot = this.slots[side];
-      if (slot && slot.ws.readyState !== WebSocket.OPEN) {
+      if (slot && !active.has(slot.ws)) {
         this.slots[side] = null;
       }
     }
     if (this.slots[0] === null || this.slots[1] === null) {
-      this.restoreSlots();
+      this.restoreFromHibernation();
     }
   }
 
+  private persistMeta(slot: SlotState): void {
+    try {
+      slot.ws.serializeAttachment({ ...slot.meta });
+    } catch {
+      // ignore if closing
+    }
+  }
+
+  private findSlotBySocket(ws: WebSocket): SlotState | null {
+    if (this.slots[0]?.ws === ws) return this.slots[0];
+    if (this.slots[1]?.ws === ws) return this.slots[1];
+    return null;
+  }
+
+  private connectedCount(): number {
+    return (this.slots[0] ? 1 : 0) + (this.slots[1] ? 1 : 0);
+  }
+
   private getPhase(): MatchPhase {
-    return this.match?.phase ?? 'lobby';
+    return this.match ? this.match.phase : 'lobby';
   }
 
   private getPlayersMeta(): [PlayerMeta | null, PlayerMeta | null] {
@@ -195,88 +202,53 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     ];
   }
 
-  private getConfig(side: Side): FighterConfig {
-    const slot = this.slots[side];
-    if (slot) {
-      return {
-        name: slot.meta.name,
-        archetype: slot.meta.archetype,
-        kit: slot.meta.kit,
-      };
-    }
-    return {
-      name: side === 0 ? 'RED CORNER' : 'BLUE CORNER',
-      archetype: 'technician',
-      kit: side === 0 ? 'crimson' : 'cobalt',
-    };
-  }
-
   private getSnapshot(): MatchSnapshot {
     if (this.match) return serializeMatch(this.match);
-    return serializeMatch(
-      createMatch(this.getConfig(0), this.getConfig(1), { startPhase: 'lobby' }),
-    );
-  }
-
-  private findSlotBySocket(ws: WebSocket): SlotState | null {
-    if (this.slots[0]?.ws === ws) return this.slots[0];
-    if (this.slots[1]?.ws === ws) return this.slots[1];
-    return null;
-  }
-
-  private persistMeta(slot: SlotState): void {
-    try {
-      slot.ws.serializeAttachment(slot.meta);
-    } catch {
-      // ignore if socket closed concurrently
-    }
+    const p0: FighterConfig = this.slots[0]
+      ? { name: this.slots[0].meta.name, kit: this.slots[0].meta.kit }
+      : { name: 'RED CORNER', kit: 'crimson' };
+    const p1: FighterConfig = this.slots[1]
+      ? { name: this.slots[1].meta.name, kit: this.slots[1].meta.kit }
+      : { name: 'BLUE CORNER', kit: 'cobalt' };
+    return serializeMatch(createMatch(p0, p1, { startPhase: 'lobby' }));
   }
 
   private send(ws: WebSocket, msg: ServerMessage): void {
-    if (ws.readyState !== WebSocket.OPEN) return;
     try {
       ws.send(JSON.stringify(msg));
     } catch {
-      this.handleDisconnect(ws);
+      // ignore closed socket
     }
   }
 
   private broadcast(msg: ServerMessage): void {
-    const payload = JSON.stringify(msg);
+    const raw = JSON.stringify(msg);
     for (const side of [0, 1] as const) {
       const slot = this.slots[side];
-      if (!slot || slot.ws.readyState !== WebSocket.OPEN) continue;
+      if (!slot) continue;
       try {
-        slot.ws.send(payload);
+        slot.ws.send(raw);
       } catch {
-        this.handleDisconnect(slot.ws);
+        // ignore closed socket
       }
     }
   }
 
   private broadcastRoomState(reason?: string): void {
-    const msg: ServerMessage = reason
-      ? {
-          type: 'room_state',
-          phase: this.getPhase(),
-          players: this.getPlayersMeta(),
-          reason,
-        }
-      : {
-          type: 'room_state',
-          phase: this.getPhase(),
-          players: this.getPlayersMeta(),
-        };
+    const msg: ServerMessage = {
+      type: 'room_state',
+      phase: this.getPhase(),
+      players: this.getPlayersMeta(),
+    };
+    if (reason) msg.reason = reason;
     this.broadcast(msg);
-  }
-
-  private connectedCount(): number {
-    return (this.slots[0] ? 1 : 0) + (this.slots[1] ? 1 : 0);
   }
 
   private startTickLoop(): void {
     if (this.tickTimer !== null) return;
-    this.tickTimer = setInterval(() => this.tick(), TICK_MS);
+    this.tickTimer = setInterval(() => {
+      this.tick();
+    }, TICK_MS);
   }
 
   private stopTickLoop(): void {
@@ -291,13 +263,8 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server, [REJECTED_TAG]);
-    const err: ServerMessage = {
-      type: 'error',
-      code: 'ROOM_FULL',
-      message: 'Room is full',
-    };
     try {
-      server.send(JSON.stringify(err));
+      server.send(JSON.stringify({ type: 'error', code: 'ROOM_FULL', message: 'Room is full' }));
     } catch {
       // ignore
     }
@@ -320,11 +287,7 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
         roomFull: this.connectedCount() >= 2,
       });
     }
-
-    if (url.pathname !== '/ws') {
-      return new Response('Not found', { status: 404 });
-    }
-
+    if (url.pathname !== '/ws') return new Response('Not found', { status: 404 });
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('Expected WebSocket upgrade', { status: 426 });
     }
@@ -337,11 +300,8 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     if (this.slots[preferred] === null) assigned = preferred;
     else if (this.slots[alternate] === null) assigned = alternate;
 
-    if (assigned === null) {
-      return this.rejectFullRoom();
-    }
+    if (assigned === null) return this.rejectFullRoom();
 
-    // If a new opponent arrives after a finished match left 1 player waiting, reset to lobby
     if (this.match?.phase === 'finished' && this.connectedCount() === 1) {
       this.match = null;
       const existing = this.slots[otherSide(assigned)];
@@ -352,12 +312,10 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
       }
     }
 
-    const rawArch = url.searchParams.get('archetype');
     const rawKit = url.searchParams.get('kit');
     const meta: PlayerMeta = {
       side: assigned,
       name: sanitizeName(url.searchParams.get('name'), assigned),
-      archetype: isArchetypeId(rawArch) ? rawArch : 'technician',
       kit: isKitId(rawKit) ? rawKit : assigned === 0 ? 'crimson' : 'cobalt',
       ready: false,
       rematch: false,
@@ -371,8 +329,8 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     const slot: SlotState = {
       ws: server,
       meta,
-      moveX: 0,
-      block: false,
+      moveF: 0,
+      moveS: 0,
       actionQueue: [],
       mashQueue: 0,
       lastMashAt: 0,
@@ -393,10 +351,7 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  private applyProfileUpdates(
-    slot: SlotState,
-    msg: Record<string, unknown>,
-  ): boolean {
+  private applyProfileUpdates(slot: SlotState, msg: Record<string, unknown>): boolean {
     let changed = false;
     if (typeof msg.name === 'string') {
       const next = sanitizeName(msg.name, slot.meta.side);
@@ -404,10 +359,6 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
         slot.meta.name = next;
         changed = true;
       }
-    }
-    if (isArchetypeId(msg.archetype) && msg.archetype !== slot.meta.archetype) {
-      slot.meta.archetype = msg.archetype;
-      changed = true;
     }
     if (isKitId(msg.kit) && msg.kit !== slot.meta.kit) {
       slot.meta.kit = msg.kit;
@@ -422,26 +373,28 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     if (!s0 || !s1) return;
 
     this.stopTickLoop();
-    for (const s of [s0, s1]) {
-      s.meta.ready = false;
-      s.meta.rematch = false;
-      s.moveX = 0;
-      s.block = false;
-      s.actionQueue = [];
-      s.mashQueue = 0;
-      s.lastMashAt = 0;
-      s.lastSeq = 0;
-      this.persistMeta(s);
+    this.tickCount = 0;
+
+    for (const slot of [s0, s1]) {
+      slot.moveF = 0;
+      slot.moveS = 0;
+      slot.actionQueue = [];
+      slot.mashQueue = 0;
+      slot.meta.ready = false;
+      slot.meta.rematch = false;
+      this.persistMeta(slot);
     }
 
-    this.tickCount = 0;
-    this.match = createMatch(this.getConfig(0), this.getConfig(1), {
-      startPhase: 'countdown',
-    });
+    this.match = createMatch(
+      { name: s0.meta.name, kit: s0.meta.kit },
+      { name: s1.meta.name, kit: s1.meta.kit },
+      { startPhase: 'countdown' },
+    );
 
+    const snapshot = serializeMatch(this.match);
     this.broadcast({
       type: 'match_start',
-      match: serializeMatch(this.match),
+      match: snapshot,
       players: [{ ...s0.meta }, { ...s1.meta }],
     });
     this.startTickLoop();
@@ -450,34 +403,22 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
   private handleInput(slot: SlotState, msg: Record<string, unknown>): void {
     if (!this.match || !isActiveMatchPhase(this.match.phase)) return;
 
-    if (
-      typeof msg.seq === 'number' &&
-      Number.isInteger(msg.seq) &&
-      msg.seq >= slot.lastSeq
-    ) {
+    if (typeof msg.seq === 'number' && Number.isInteger(msg.seq) && msg.seq >= slot.lastSeq) {
       slot.lastSeq = msg.seq;
     }
-
-    if (typeof msg.moveX === 'number' && Number.isFinite(msg.moveX)) {
-      slot.moveX = msg.moveX < -1 ? -1 : msg.moveX > 1 ? 1 : msg.moveX;
+    if (typeof msg.moveF === 'number' && Number.isFinite(msg.moveF)) {
+      slot.moveF = msg.moveF < -1 ? -1 : msg.moveF > 1 ? 1 : msg.moveF;
+    }
+    if (typeof msg.moveS === 'number' && Number.isFinite(msg.moveS)) {
+      slot.moveS = msg.moveS < -1 ? -1 : msg.moveS > 1 ? 1 : msg.moveS;
     }
 
-    if (typeof msg.block === 'boolean') {
-      slot.block = msg.block;
-    }
-
-    if (this.match.phase === 'fighting' && isActiveMove(msg.action)) {
-      const dashDir: -1 | 1 | undefined =
-        msg.dashDir === 1 || msg.dashDir === -1 ? msg.dashDir : undefined;
-      const slipStyle: SlipStyle | undefined = isSlipStyle(msg.slipStyle)
-        ? msg.slipStyle
-        : undefined;
-      if (slot.actionQueue.length >= MAX_ACTION_QUEUE) {
-        slot.actionQueue.shift();
-      }
+    if (this.match.phase === 'fighting' && isActionMove(msg.action)) {
+      const slipDir: -1 | 0 | 1 | undefined =
+        msg.slipDir === -1 || msg.slipDir === 0 || msg.slipDir === 1 ? msg.slipDir : undefined;
+      if (slot.actionQueue.length >= MAX_ACTION_QUEUE) slot.actionQueue.shift();
       const entry: QueuedAction = { action: msg.action, ttl: ACTION_BUFFER_SUBSTEPS };
-      if (dashDir !== undefined) entry.dashDir = dashDir;
-      if (slipStyle !== undefined) entry.slipStyle = slipStyle;
+      if (slipDir !== undefined) entry.slipDir = slipDir;
       slot.actionQueue.push(entry);
     }
 
@@ -487,10 +428,7 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
       this.match.kdSide === slot.meta.side
     ) {
       const now = Date.now();
-      if (
-        now - slot.lastMashAt >= MIN_MASH_INTERVAL_MS &&
-        slot.mashQueue < MAX_MASH_QUEUE
-      ) {
+      if (now - slot.lastMashAt >= MIN_MASH_INTERVAL_MS && slot.mashQueue < MAX_MASH_QUEUE) {
         slot.mashQueue += 1;
         slot.lastMashAt = now;
       }
@@ -499,16 +437,14 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
 
   private consumeSubstepInput(slot: SlotState | null, side: Side): FighterInput {
     if (!slot || !this.match) {
-      return { moveX: 0, block: false, action: null, mash: false };
+      return { moveF: 0, moveS: 0, action: null, mash: false };
     }
-
     const phase = this.match.phase;
     if (phase === 'countdown' || phase === 'round_break') {
       slot.actionQueue = [];
       slot.mashQueue = 0;
-      return { moveX: 0, block: false, action: null, mash: false };
+      return { moveF: 0, moveS: 0, action: null, mash: false };
     }
-
     if (phase === 'knockdown') {
       slot.actionQueue = [];
       let mash = false;
@@ -518,62 +454,52 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
       } else {
         slot.mashQueue = 0;
       }
-      return { moveX: 0, block: false, action: null, mash };
+      return { moveF: 0, moveS: 0, action: null, mash };
     }
 
     slot.mashQueue = 0;
     const fighter = this.match.fighters[side];
     if (fighter.action === 'down') {
       slot.actionQueue = [];
-      return { moveX: 0, block: false, action: null, mash: false };
+      return { moveF: 0, moveS: 0, action: null, mash: false };
     }
 
-    let action: ActiveMove | null = null;
-    let dashDir: -1 | 1 | undefined;
-    let slipStyle: SlipStyle | undefined;
+    let action: ActionMove | null = null;
+    let slipDir: -1 | 0 | 1 | undefined;
 
     const head = slot.actionQueue[0];
-    if (head && canCancelAction(fighter, head.action)) {
+    if (head && canPerformAction(fighter, head.action)) {
       slot.actionQueue.shift();
       action = head.action;
-      dashDir = head.dashDir;
-      slipStyle = head.slipStyle;
+      slipDir = head.slipDir;
     }
 
     if (slot.actionQueue.length > 0) {
       const retained: QueuedAction[] = [];
       for (const item of slot.actionQueue) {
-        const nextTtl = item.ttl - 1;
-        if (nextTtl > 0) retained.push({ ...item, ttl: nextTtl });
+        if (item.ttl - 1 > 0) retained.push({ ...item, ttl: item.ttl - 1 });
       }
       slot.actionQueue = retained;
     }
 
     const out: FighterInput = {
-      moveX: slot.moveX,
-      block: slot.block,
+      moveF: slot.moveF,
+      moveS: slot.moveS,
       action,
       mash: false,
     };
-    if (dashDir !== undefined) out.dashDir = dashDir;
-    if (slipStyle !== undefined) out.slipStyle = slipStyle;
+    if (slipDir !== undefined) out.slipDir = slipDir;
     return out;
   }
 
   private tick(): void {
     this.reconcileSlots();
-    if (
-      !this.match ||
-      !isActiveMatchPhase(this.match.phase) ||
-      this.connectedCount() < 2
-    ) {
+    if (!this.match || !isActiveMatchPhase(this.match.phase) || this.connectedCount() < 2) {
       this.stopTickLoop();
       return;
     }
 
     const events: CombatEvent[] = [];
-
-    // Step 1/60s twice per 33ms tick
     for (let substep = 0; substep < 2; substep += 1) {
       if (!isActiveMatchPhase(this.match.phase)) break;
       const in0 = this.consumeSubstepInput(this.slots[0], 0);
@@ -583,18 +509,13 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     }
 
     this.tickCount += 1;
-    const ackSeq: [number, number] = [
-      this.slots[0]?.lastSeq ?? 0,
-      this.slots[1]?.lastSeq ?? 0,
-    ];
-
     this.broadcast({
       type: 'snapshot',
       tick: this.tickCount,
       serverTime: Date.now(),
       state: serializeMatch(this.match),
       events,
-      ackSeq,
+      ackSeq: [this.slots[0]?.lastSeq ?? 0, this.slots[1]?.lastSeq ?? 0],
     });
 
     if (!isActiveMatchPhase(this.match.phase)) {
@@ -612,7 +533,6 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
 
     const remainingSide = otherSide(departedSide);
     const remaining = this.slots[remainingSide];
-
     if (!remaining) {
       this.match = null;
       this.tickCount = 0;
@@ -620,7 +540,6 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     }
 
     if (this.match && isActiveMatchPhase(this.match.phase)) {
-      const round = this.match.round;
       let s0 = 0;
       let s1 = 0;
       for (const r of this.match.rounds) {
@@ -630,18 +549,13 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
       const result = {
         winner: remainingSide,
         method: 'TKO' as const,
-        round,
+        round: this.match.round,
         timeInRound: Math.round((SIM.ROUND_DURATION - this.match.roundTime) * 100) / 100,
         scores: [s0, s1] as [number, number],
         reason: 'Opponent disconnected',
       };
       this.match.phase = 'finished';
-      this.match.phaseTimer = 0;
-      this.match.hitstopTimer = 0;
-      this.match.kdSide = null;
-      this.match.kdAttacker = null;
       this.match.result = result;
-
       remaining.meta.ready = false;
       remaining.meta.rematch = false;
       this.persistMeta(remaining);
@@ -667,34 +581,22 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
   override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
     if (typeof message !== 'string') return;
     this.reconcileSlots();
-
     const slot = this.findSlotBySocket(ws);
     if (!slot) return;
 
     const msg = parseJsonObject(message);
     if (!msg || typeof msg.type !== 'string') {
-      this.send(ws, {
-        type: 'error',
-        code: 'BAD_MESSAGE',
-        message: 'Invalid JSON payload',
-      });
+      this.send(ws, { type: 'error', code: 'BAD_MESSAGE', message: 'Invalid JSON payload' });
       return;
     }
 
     switch (msg.type) {
-      case 'ping': {
-        const t =
-          typeof msg.t === 'number' && Number.isFinite(msg.t) ? msg.t : 0;
-        this.send(ws, { type: 'pong', t, serverTime: Date.now() });
-        return;
-      }
-
       case 'join': {
-        const changed =
-          this.getPhase() === 'lobby' && this.applyProfileUpdates(slot, msg);
-        if (changed) {
-          slot.meta.ready = false;
-          this.persistMeta(slot);
+        const phase = this.getPhase();
+        if (phase === 'lobby' || phase === 'finished') {
+          if (this.applyProfileUpdates(slot, msg)) {
+            this.persistMeta(slot);
+          }
         }
         this.send(ws, {
           type: 'welcome',
@@ -703,84 +605,61 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
           players: this.getPlayersMeta(),
           snapshot: this.getSnapshot(),
         });
-        if (changed) this.broadcastRoomState();
-        return;
-      }
-
-      case 'config': {
-        if (this.getPhase() !== 'lobby') {
-          this.send(ws, {
-            type: 'error',
-            code: 'LOCKED',
-            message: 'Cannot change fighter during a match',
-          });
-          return;
-        }
-        if (this.applyProfileUpdates(slot, msg)) {
-          slot.meta.ready = false;
-          this.persistMeta(slot);
-          this.broadcastRoomState();
-        }
-        return;
+        this.broadcastRoomState();
+        break;
       }
 
       case 'ready': {
         if (this.getPhase() !== 'lobby') return;
-        slot.meta.ready =
-          typeof msg.ready === 'boolean' ? msg.ready : !slot.meta.ready;
+        this.applyProfileUpdates(slot, msg);
+        slot.meta.ready = typeof msg.ready === 'boolean' ? msg.ready : !slot.meta.ready;
         this.persistMeta(slot);
+        this.broadcastRoomState();
+
         if (this.slots[0]?.meta.ready && this.slots[1]?.meta.ready) {
           this.startMatch();
-        } else {
-          this.broadcastRoomState();
         }
-        return;
+        break;
       }
 
       case 'input': {
         this.handleInput(slot, msg);
-        return;
+        break;
       }
 
       case 'rematch': {
         if (this.getPhase() !== 'finished') return;
-        slot.meta.rematch = true;
+        slot.meta.rematch = typeof msg.rematch === 'boolean' ? msg.rematch : true;
         this.persistMeta(slot);
+        this.broadcastRoomState();
+
         if (this.slots[0]?.meta.rematch && this.slots[1]?.meta.rematch) {
           this.startMatch();
-        } else {
-          this.broadcastRoomState();
         }
-        return;
+        break;
       }
 
-      default: {
-        this.send(ws, {
-          type: 'error',
-          code: 'UNKNOWN_TYPE',
-          message: `Unknown message type: ${msg.type}`,
-        });
+      case 'ping': {
+        const t = typeof msg.t === 'number' && Number.isFinite(msg.t) ? msg.t : Date.now();
+        this.send(ws, { type: 'pong', t, serverTime: Date.now() });
+        break;
       }
+
+      default:
+        this.send(ws, { type: 'error', code: 'UNKNOWN_TYPE', message: `Unsupported message type: ${msg.type}` });
     }
   }
 
-  override webSocketClose(
-    ws: WebSocket,
-    code: number,
-    reason: string,
-    _wasClean: boolean,
-  ): void {
+  override webSocketClose(ws: WebSocket, code: number, reason: string): void {
     this.handleDisconnect(ws);
     try {
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CLOSING) {
-        ws.close(code, reason || 'Closed');
-      }
+      ws.close(code || 1000, reason || 'Closed');
     } catch {
-      // already closed
+      // ignore
     }
   }
 
-  override webSocketError(ws: WebSocket, _error: unknown): void {
+  override webSocketError(ws: WebSocket): void {
     this.handleDisconnect(ws);
   }
 }
