@@ -90,21 +90,24 @@ describe('Ring Kings — First-Person 360° Jab & Slip Engine', () => {
     expect(Math.hypot(f1.x - f0.x, f1.z - f0.z)).toBeGreaterThanOrEqual(SIM.MIN_SEP - 0.005);
   });
 
-  it('lands clean 1-2 alternating Left Jab -> Right Straight combo', () => {
+  it('lands crisp Jab -> Double Jab -> Right Cross (1-1-2) combo', () => {
     const { match } = startFighting();
-    match.fighters[0].z = 0.7;
-    match.fighters[1].z = -0.7;
+    match.fighters[0].z = 0.8;
+    match.fighters[1].z = -0.8;
 
-    const events = runTicks(match, 45, (t) => [
-      t === 0 || t === 12 ? { moveF: 0, moveS: 0, action: 'jab', mash: false } : createNeutralInput(),
+    const events = runTicks(match, 65, (t) => [
+      t === 0 || t === 12 || t === 24
+        ? { moveF: 0, moveS: 0, action: 'jab', mash: false }
+        : createNeutralInput(),
       createNeutralInput(),
     ]);
 
     const hits = events.filter((e) => e.type === 'hit' && e.attacker === 0);
-    expect(hits.length).toBe(2);
-    expect(hits[0]?.type === 'hit' && hits[0].hand).toBe('left');
-    expect(hits[1]?.type === 'hit' && hits[1].hand).toBe('right');
-    expect(match.fighters[1].hp).toBeLessThan(SIM.MAX_HP - 20);
+    expect(hits.length).toBe(3);
+    expect(hits[0]?.type === 'hit' && hits[0].jabStep).toBe(1);
+    expect(hits[1]?.type === 'hit' && hits[1].jabStep).toBe(2);
+    expect(hits[2]?.type === 'hit' && hits[2].jabStep).toBe(3);
+    expect(match.fighters[1].hp).toBeLessThan(SIM.MAX_HP - 30);
   });
 
   it('awards Perfect Slip stamina refund, 2x Counter Window, and instant counter-cancel', () => {
@@ -196,9 +199,9 @@ describe('Ring Kings — HTTP API & Security Headers', () => {
 
     const html = await res.text();
     expect(html).toContain('FIRST-PERSON 1V1');
-    expect(html).toContain('/engine.js?v=7');
-    expect(html).toContain('/arena.js?v=7');
-    expect(html).toContain('/game.js?v=9');
+    expect(html).toContain('/engine.js?v=10');
+    expect(html).toContain('/arena.js?v=10');
+    expect(html).toContain('/game.js?v=10');
   });
 
   it('GET /health returns ok status', async () => {

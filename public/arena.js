@@ -375,6 +375,159 @@
     return _sharedBootLaceTex;
   }
 
+  let _sharedFaceTex = null;
+  let _sharedProGloveTex = null;
+
+  function getFaceTexture() {
+    if (_sharedFaceTex) return _sharedFaceTex;
+    const W = 512, H = 512;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+
+    // Warm athletic base skin (multiplies with arch.skin)
+    ctx.fillStyle = '#efe2d8';
+    ctx.fillRect(0, 0, W, H);
+
+    const soft = (x, y, rx, ry, col, a) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(rx, ry);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = a;
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+
+    // UV: u=0 / u=1 is FRONT center (+Z), v=0 is bottom chin (y=H), v=1 is crown (y=0)
+    // Remember Canvas y=0 maps to v=1 (top of head), y=H maps to v=0 (chin)!
+    for (const cx of [0, W]) {
+      // Forehead warm highlight & temples shadow
+      soft(cx, H * 0.30, 56, 36, '#fff7f0', 0.34);
+      soft(cx + 88, H * 0.42, 34, 65, '#8c6252', 0.28);
+      soft(cx - 88, H * 0.42, 34, 65, '#8c6252', 0.28);
+
+      // Deep sculpted eye sockets (intense boxer stare!)
+      soft(cx + 38, H * 0.49, 28, 18, '#6a463a', 0.48);
+      soft(cx - 38, H * 0.49, 28, 18, '#6a463a', 0.48);
+
+      // Fierce furrowed dark eyebrows
+      ctx.save();
+      ctx.strokeStyle = '#1b1411';
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + 14, H * 0.455);
+      ctx.quadraticCurveTo(cx + 38, H * 0.425, cx + 66, H * 0.445);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 14, H * 0.455);
+      ctx.quadraticCurveTo(cx - 38, H * 0.425, cx - 66, H * 0.445);
+      ctx.stroke();
+      ctx.restore();
+
+      // Nose bridge highlight & nostrils shadow
+      soft(cx, H * 0.56, 10, 32, '#fff5ec', 0.42);
+      soft(cx + 16, H * 0.60, 12, 24, '#7d5446', 0.32);
+      soft(cx - 16, H * 0.60, 12, 24, '#7d5446', 0.32);
+      soft(cx, H * 0.66, 20, 8, '#58382d', 0.42);
+
+      // High sculpted cheekbones & hollow cheeks
+      soft(cx + 54, H * 0.59, 28, 16, '#fff4eb', 0.26);
+      soft(cx - 54, H * 0.59, 28, 16, '#fff4eb', 0.26);
+      soft(cx + 56, H * 0.72, 32, 26, '#7a5244', 0.26);
+      soft(cx - 56, H * 0.72, 32, 26, '#7a5244', 0.26);
+
+      // Gritty athletic 5-o'clock jaw stubble & clenched mouth line
+      soft(cx, H * 0.80, 74, 46, '#3a2c26', 0.28);
+      ctx.save();
+      ctx.strokeStyle = '#4e2f28';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 26, H * 0.755);
+      ctx.quadraticCurveTo(cx, H * 0.742, cx + 26, H * 0.755);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Fine organic skin grain
+    const rand = seededRand(881);
+    for (let i = 0; i < 2400; i++) {
+      const g = rand() > 0.5 ? 255 : 150;
+      ctx.fillStyle = `rgba(${g},${g - 12},${g - 18},0.03)`;
+      ctx.fillRect(rand() * W, rand() * H, 2, 2);
+    }
+
+    _sharedFaceTex = new THREE.CanvasTexture(c);
+    _sharedFaceTex.colorSpace = THREE.SRGBColorSpace;
+    _sharedFaceTex.wrapS = THREE.RepeatWrapping;
+    return _sharedFaceTex;
+  }
+
+  function getProGloveColorTexture() {
+    if (_sharedProGloveTex) return _sharedProGloveTex;
+    const W = 512, H = 512;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+
+    // Neutral bright white base so material color tints leather cleanly!
+    ctx.fillStyle = '#f2f2f4';
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle rich leather shading gradient (darker near cuff crease & palm)
+    const vg = ctx.createLinearGradient(0, 0, 0, H);
+    vg.addColorStop(0, '#c6c6cc');     // cuff top
+    vg.addColorStop(0.24, '#e4e4e8');
+    vg.addColorStop(0.32, '#9e9ea6');  // wrist crease shadow
+    vg.addColorStop(0.42, '#ffffff');  // bright padded knuckle dome
+    vg.addColorStop(0.84, '#ededf0');
+    vg.addColorStop(1, '#c8c8d0');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Pro white stitched piping seams
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.30); ctx.lineTo(W, H * 0.30);
+    ctx.moveTo(0, H * 0.34); ctx.lineTo(W, H * 0.34);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Gold/Black Championship Wrist Label ("RING KINGS · PRO")
+    for (const cx of [0, W]) {
+      ctx.fillStyle = '#111218';
+      ctx.fillRect(cx - 88, H * 0.11, 176, H * 0.12);
+      ctx.strokeStyle = '#f2c14e';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(cx - 84, H * 0.12, 168, H * 0.10);
+      ctx.fillStyle = '#f8d26a';
+      ctx.font = 'bold 26px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('RING KINGS', cx, H * 0.17);
+    }
+
+    // Subtle knuckle dimple creases
+    const rand = seededRand(303);
+    for (let i = 0; i < 3600; i++) {
+      const v = rand() > 0.5 ? 255 : 195;
+      ctx.fillStyle = `rgba(${v},${v},${v},0.055)`;
+      ctx.fillRect(rand() * W, rand() * H, 2, 2);
+    }
+
+    _sharedProGloveTex = new THREE.CanvasTexture(c);
+    _sharedProGloveTex.colorSpace = THREE.SRGBColorSpace;
+    _sharedProGloveTex.wrapS = THREE.RepeatWrapping;
+    return _sharedProGloveTex;
+  }
+
   function seededRand(seed) {
     let s = seed | 0;
     return () => {
@@ -394,6 +547,18 @@
     // Base championship slate-blue canvas
     ctx.fillStyle = '#1b2435';
     ctx.fillRect(0, 0, size, size);
+
+    // Crisp concentric distance rings + corner directional lines (makes 360° movement feel super tangible!)
+    ctx.strokeStyle = 'rgba(245, 196, 81, 0.24)';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(512, 512, 210, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(512, 512, 330, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(96, 512); ctx.lineTo(928, 512);
+    ctx.moveTo(512, 96); ctx.lineTo(512, 928);
+    ctx.stroke();
 
     // Subtle overhead arena pool vignette
     const vg = ctx.createRadialGradient(512, 512, 80, 512, 512, 560);
@@ -1104,7 +1269,7 @@
     const hemi = new THREE.HemisphereLight(0x6b82c4, 0x18130f, 0.38);
     scene.add(hemi);
 
-    const keySpot = new THREE.SpotLight(0xfff1d8, 255, 24, Math.PI * 0.27, 0.62, 1.52);
+    const keySpot = new THREE.SpotLight(0xfff1d8, 178, 24, Math.PI * 0.30, 0.72, 1.50);
     keySpot.position.set(0, 9.2, 1.5);
     keySpot.target.position.set(0, 0, 0);
     keySpot.castShadow = true;
@@ -1290,6 +1455,26 @@
     );
     glowStrip.position.set(0, -0.52, -5.26);
     group.add(glowStrip);
+
+    // --- 60 Floating Arena Spotlight Dust Motes (rich 3D parallax as you circle!) ---
+    const moteGeo = new THREE.BufferGeometry();
+    const motePos = new Float32Array(60 * 3);
+    for (let i = 0; i < 60; i++) {
+      motePos[i * 3] = (rand() - 0.5) * 7.6;
+      motePos[i * 3 + 1] = 0.4 + rand() * 3.8;
+      motePos[i * 3 + 2] = (rand() - 0.5) * 7.6;
+    }
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xffe8be,
+      size: 0.045,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const dustMotes = new THREE.Points(moteGeo, moteMat);
+    group.add(dustMotes);
 
     // --- 36 Twinkling Crowd Camera Flash Sprites ---
     const flashTex = getFlashSpriteTexture();
@@ -1906,10 +2091,16 @@
       emissive: new THREE.Color(0x000000),
       emissiveIntensity: 0,
     });
+    const proGloveTex = getProGloveColorTexture();
+    const faceTex = getFaceTexture();
+    const faceMat = skinMat.clone();
+    faceMat.map = faceTex;
+
     const gloveMat = new THREE.MeshPhysicalMaterial({
       color: 0xc8182d,
+      map: proGloveTex,
       bumpMap: leather.bumpMap,
-      bumpScale: 0.011,
+      bumpScale: 0.014,
       roughness: 0.34,
       metalness: 0.08,
       clearcoat: 0.48,
@@ -2037,7 +2228,7 @@
     const headMeshGrp = new THREE.Group();
     head.add(headMeshGrp);
 
-    const skull = new THREE.Mesh(geos.headGeo, skinMat);
+    const skull = new THREE.Mesh(geos.headGeo, faceMat);
     skull.castShadow = true;
     skull.receiveShadow = true;
     headMeshGrp.add(skull);
@@ -2464,6 +2655,7 @@
       },
       mats: {
         skinMat,
+        faceMat,
         gloveMat,
         trunkMat,
         secondaryMat,
@@ -2513,6 +2705,7 @@
     rig.kit = kit;
 
     rig.mats.skinMat.color.copy(arch.skin);
+    if (rig.mats.faceMat) rig.mats.faceMat.color.copy(arch.skin);
     rig.mats.hairMat.color.copy(arch.hairColor);
     rig.mats.gloveMat.color.copy(kit.primary);
     rig.mats.trunkMat.color.copy(kit.primary);
@@ -2639,10 +2832,12 @@
     const root = new THREE.Group();
     camera.add(root);
 
+    const proGloveTex = getProGloveColorTexture();
     const gloveMat = new THREE.MeshPhysicalMaterial({
       color: kit.primary.clone(),
+      map: proGloveTex,
       bumpMap: leather.bumpMap,
-      bumpScale: 0.012,
+      bumpScale: 0.016,
       roughness: 0.30,
       metalness: 0.08,
       clearcoat: 0.52,
@@ -3070,14 +3265,19 @@
     p.slipFlash = damp(p.slipFlash, 0, 9.5, safeDt);
 
     if (p.hitFlashSm > 0.01) {
-      rig.mats.skinMat.emissive.setRGB(1.0, 0.88, 0.78);
-      rig.mats.skinMat.emissiveIntensity = p.hitFlashSm * 0.75;
+      rig.mats.skinMat.emissive.setRGB(1.0, 0.86, 0.76);
+      rig.mats.skinMat.emissiveIntensity = p.hitFlashSm * 0.65;
+      if (rig.mats.faceMat) {
+        rig.mats.faceMat.emissive.setRGB(1.0, 0.82, 0.72);
+        rig.mats.faceMat.emissiveIntensity = p.hitFlashSm * 0.65;
+      }
     } else {
       rig.mats.skinMat.emissiveIntensity = 0;
+      if (rig.mats.faceMat) rig.mats.faceMat.emissiveIntensity = 0;
     }
 
     const counter = fState.counterWindow ? clamp(Number(fState.counterWindow), 0, 1) : 0;
-    const telegraph = action === 'jab' && t < 0.30 ? (1 - t / 0.30) * 0.9 : 0;
+    const telegraph = action === 'jab' && t < 0.45 ? Math.sin((t / 0.45) * Math.PI) * 1.15 : 0;
     const auraTarget = Math.max(counter * 1.15, telegraph);
     p.adrenSm = damp(p.adrenSm, auraTarget, 18, safeDt);
 
@@ -3427,14 +3627,22 @@
       }
     }
 
-    camState.slipLat = damp(camState.slipLat, tSlipLat, 28, safeDt);
-    camState.slipDrop = damp(camState.slipDrop, tSlipDrop, 28, safeDt);
-    camState.slipRoll = damp(camState.slipRoll, tSlipRoll, 24, safeDt);
+    // Project player velocity onto camera forward & right axes for visceral strafe banking & speed FOV!
+    const myVx = me ? (me.vx || 0) : 0;
+    const myVz = me ? (me.vz || 0) : 0;
+    const myFwdSpd = myVx * fx + myVz * fz;
+    const myStrafeSpd = myVx * rx + myVz * rz;
+    const strafeBank = clamp(-myStrafeSpd * 0.016, -0.095, 0.095); // crisp ±5.4° lean into circling footwork!
+    const speedFov = clamp(myFwdSpd * 0.65, -2.5, 3.8);
+
+    camState.slipLat = damp(camState.slipLat, tSlipLat, 30, safeDt);
+    camState.slipDrop = damp(camState.slipDrop, tSlipDrop, 30, safeDt);
+    camState.slipRoll = damp(camState.slipRoll, tSlipRoll + strafeBank, 22, safeDt);
     camState.fovKick = damp(camState.fovKick, 0, 10, safeDt);
 
     let targetPosX, targetPosY, targetPosZ;
     let targetLookX, targetLookY, targetLookZ;
-    let targetFov = 64 + camState.fovKick;
+    let targetFov = 66 + speedFov + camState.fovKick;
 
     if (mode === 'menu' || mode === 'lobby') {
       // Crisp first-person ring view looking across at the live shadowboxing opponent
@@ -3488,9 +3696,9 @@
     camState.pos.y = damp(camState.pos.y, targetPosY, follow, safeDt);
     camState.pos.z = damp(camState.pos.z, targetPosZ, follow, safeDt);
 
-    camState.look.x = damp(camState.look.x, targetLookX, 24, safeDt);
-    camState.look.y = damp(camState.look.y, targetLookY, 24, safeDt);
-    camState.look.z = damp(camState.look.z, targetLookZ, 24, safeDt);
+    camState.look.x = damp(camState.look.x, targetLookX, 10.5, safeDt);
+    camState.look.y = damp(camState.look.y, targetLookY, 12.0, safeDt);
+    camState.look.z = damp(camState.look.z, targetLookZ, 10.5, safeDt);
     camState.fov = damp(camState.fov, targetFov, 12, safeDt);
 
     let sx = 0, sy = 0, sr = 0;

@@ -43,11 +43,11 @@ var RingKingsEngine = (() => {
   ];
   var SIM = {
     DT: 1 / 60,
-    // Full 2D Ring Arena Bounds (8.4m x 8.4m visual ring -> 6.3m x 6.3m playable square)
-    RING_LIMIT: 3.15,
-    MIN_SEP: 1.15,
-    SPAWN_DIST: 1.45,
-    KD_RESET_DIST: 1.4,
+    // Full 2D Ring Arena Bounds (6.4m x 6.4m playable ring floor!)
+    RING_LIMIT: 3.2,
+    MIN_SEP: 1.18,
+    SPAWN_DIST: 1.55,
+    KD_RESET_DIST: 1.5,
     // Match Rules
     TOTAL_ROUNDS: 3,
     ROUND_DURATION: 90,
@@ -57,47 +57,58 @@ var RingKingsEngine = (() => {
     // Vitals
     MAX_HP: 100,
     MAX_STAMINA: 100,
-    STAMINA_REGEN: 32,
-    STAMINA_REGEN_DELAY: 0.24,
-    // Smooth 360° Ring Footwork
-    WALK_SPEED_FWD: 4.5,
-    WALK_SPEED_BACK: 3.9,
-    WALK_SPEED_STRAFE: 4.3,
-    WALK_ACCEL: 38,
-    WALK_DECEL: 36,
-    // Simple 1-2 Jab Timing (readable in First-Person so you can react & slip!)
-    JAB_LEFT_STARTUP: 0.13,
-    JAB_LEFT_ACTIVE: 0.08,
-    JAB_LEFT_RECOVERY: 0.13,
-    JAB_LEFT_DMG: 9,
-    JAB_LEFT_STAM: 7,
-    JAB_LEFT_REACH: 2.05,
-    JAB_LEFT_LUNGE: 2.4,
-    JAB_RIGHT_STARTUP: 0.165,
-    JAB_RIGHT_ACTIVE: 0.085,
-    JAB_RIGHT_RECOVERY: 0.16,
-    JAB_RIGHT_DMG: 14,
-    JAB_RIGHT_STAM: 11,
-    JAB_RIGHT_REACH: 2.15,
-    JAB_RIGHT_LUNGE: 3.2,
-    JAB_CHAIN_WINDOW: 0.42,
-    JAB_PUSHBACK: 0.32,
-    JAB_HITSTUN: 0.22,
-    JAB_HITSTOP: 0.04,
-    // Crisp Directional Head Slip / Weave
-    SLIP_DURATION: 0.34,
-    SLIP_IFRAMES: 0.28,
-    SLIP_STAM: 8,
-    SLIP_LATERAL_SPEED: 4.6,
-    SLIP_BACK_SPEED: 2.8,
-    PERFECT_SLIP_STAM_REFUND: 30,
-    PERFECT_SLIP_COUNTER_WINDOW: 1.25,
+    STAMINA_REGEN: 38,
+    STAMINA_REGEN_DELAY: 0.18,
+    // Fast, Tangible, Responsive 360° Ring Footwork!
+    WALK_SPEED_FWD: 6.4,
+    WALK_SPEED_BACK: 5.6,
+    WALK_SPEED_STRAFE: 6.2,
+    WALK_ACCEL: 56,
+    WALK_DECEL: 48,
+    // Snappy Jab -> Lightning Double Jab -> Crushing Right Cross (1-1-2!)
+    // Player/PvP jabs feel lightning crisp; Bot telegraphs clearly so dodging is fun & easy!
+    JAB_STARTUP: 0.12,
+    JAB_ACTIVE: 0.09,
+    JAB_RECOVERY: 0.11,
+    JAB_DMG: 8,
+    JAB_STAM: 6,
+    JAB_REACH: 2.45,
+    JAB_LUNGE: 3.6,
+    DOUBLE_JAB_STARTUP: 0.095,
+    DOUBLE_JAB_ACTIVE: 0.09,
+    DOUBLE_JAB_RECOVERY: 0.1,
+    DOUBLE_JAB_DMG: 10,
+    DOUBLE_JAB_STAM: 6,
+    DOUBLE_JAB_REACH: 2.52,
+    DOUBLE_JAB_LUNGE: 4.1,
+    CROSS_STARTUP: 0.16,
+    CROSS_ACTIVE: 0.095,
+    CROSS_RECOVERY: 0.15,
+    CROSS_DMG: 16,
+    CROSS_STAM: 10,
+    CROSS_REACH: 2.6,
+    CROSS_LUNGE: 4.6,
+    // Bot telegraph multiplier so human players can ALWAYS see & dodge bot punches cleanly!
+    BOT_STARTUP_ADD: 0.16,
+    JAB_CHAIN_WINDOW: 0.55,
+    JAB_PUSHBACK: 0.28,
+    JAB_HITSTUN: 0.2,
+    JAB_HITSTOP: 0.038,
+    // Super Responsive, Forgiving & Easy Directional Slip / Dodge!
+    SLIP_DURATION: 0.42,
+    SLIP_IFRAMES: 0.38,
+    // Huge clean dodge window!
+    SLIP_STAM: 5,
+    SLIP_LATERAL_SPEED: 6.2,
+    SLIP_BACK_SPEED: 4.2,
+    PERFECT_SLIP_STAM_REFUND: 35,
+    PERFECT_SLIP_COUNTER_WINDOW: 1.45,
     PERFECT_SLIP_COUNTER_MULT: 2,
-    HITSTOP_SLIP: 0.065,
-    HITSTOP_COUNTER: 0.095,
+    HITSTOP_SLIP: 0.06,
+    HITSTOP_COUNTER: 0.09,
     // Input buffer & Knockdowns
-    INPUT_BUFFER_WINDOW: 0.15,
-    COMBO_WINDOW: 1.35,
+    INPUT_BUFFER_WINDOW: 0.18,
+    COMBO_WINDOW: 1.5,
     ROUND_BREAK_HP_RECOVERY: 0.3,
     KD_RECOVERY_FIRST: 0.45,
     KD_RECOVERY_SUBSEQUENT: 0.32,
@@ -106,7 +117,7 @@ var RingKingsEngine = (() => {
     KD_MASH_GAIN_SECOND: 0.045,
     KD_MASH_GAIN_LATER: 0.032,
     KD_PROGRESS_DECAY: 0.04,
-    KD_RESUME_INVULN: 0.6
+    KD_RESUME_INVULN: 0.65
   };
   var KIT_SET = new Set(KIT_IDS);
 
@@ -149,12 +160,15 @@ var RingKingsEngine = (() => {
     if (f.action === "idle") return true;
     if (f.action === "hitstun" || f.action === "down") return false;
     if (f.action === "slip") {
-      return next === "jab" && f.canCounterCancel;
+      if (next === "jab") {
+        return f.canCounterCancel || f.actionTimer >= f.actionDuration * 0.65;
+      }
+      return false;
+    }
+    if (next === "slip") {
+      return true;
     }
     const phase = getPunchPhase(f);
-    if (next === "slip") {
-      return phase === "recovery";
-    }
     return phase === "recovery" || phase === "active" && f.actionHitLanded;
   }
   function createRoundScore(round) {
@@ -183,6 +197,7 @@ var RingKingsEngine = (() => {
       side,
       name: config.name,
       kit: config.kit,
+      isBot: Boolean(config.isBot),
       x: 0,
       z,
       vx: 0,
@@ -200,7 +215,7 @@ var RingKingsEngine = (() => {
       actionResolved: false,
       actionHitLanded: false,
       hand: "left",
-      nextHand: "left",
+      jabStep: 1,
       lastJabAge: 99,
       slipDir: 0,
       slipIFrames: 0,
@@ -267,7 +282,7 @@ var RingKingsEngine = (() => {
     f.actionActive = 0;
     f.actionResolved = false;
     f.actionHitLanded = false;
-    f.nextHand = "left";
+    f.jabStep = 1;
     f.lastJabAge = 99;
     f.slipDir = 0;
     f.slipIFrames = 0;
@@ -382,22 +397,33 @@ var RingKingsEngine = (() => {
         f.vx = -fx * SIM.SLIP_BACK_SPEED;
         f.vz = -fz * SIM.SLIP_BACK_SPEED;
       } else {
-        f.vx = rx * dir * SIM.SLIP_LATERAL_SPEED + fx * 0.4;
-        f.vz = rz * dir * SIM.SLIP_LATERAL_SPEED + fz * 0.4;
+        f.vx = rx * dir * SIM.SLIP_LATERAL_SPEED + fx * 0.5;
+        f.vz = rz * dir * SIM.SLIP_LATERAL_SPEED + fz * 0.5;
       }
       events.push({ type: "slip", side: f.side, dir });
       return true;
     }
-    const isChainingRight = f.action === "jab" && f.hand === "left" || f.lastJabAge <= SIM.JAB_CHAIN_WINDOW && f.nextHand === "right" || f.counterWindowTimer > 0;
-    const hand = isChainingRight ? "right" : "left";
-    const stamCost = hand === "right" ? SIM.JAB_RIGHT_STAM : SIM.JAB_LEFT_STAM;
+    const inChain = f.action === "jab" || f.lastJabAge <= SIM.JAB_CHAIN_WINDOW;
+    const isCounter = f.canCounterCancel || f.counterWindowTimer > 0;
+    let step;
+    if (isCounter) {
+      step = 3;
+    } else if (inChain) {
+      step = f.jabStep === 1 ? 2 : f.jabStep === 2 ? 3 : 1;
+    } else {
+      step = 1;
+    }
+    const hand = step === 3 ? "right" : "left";
+    const stamCost = step === 3 ? SIM.CROSS_STAM : step === 2 ? SIM.DOUBLE_JAB_STAM : SIM.JAB_STAM;
     if (f.stamina < stamCost) return false;
-    const isFastCounter = f.canCounterCancel || f.counterWindowTimer > 0;
-    const speedMult = isFastCounter ? 0.72 : 1;
-    const startup = (hand === "right" ? SIM.JAB_RIGHT_STARTUP : SIM.JAB_LEFT_STARTUP) * speedMult;
-    const active = hand === "right" ? SIM.JAB_RIGHT_ACTIVE : SIM.JAB_LEFT_ACTIVE;
-    const recovery = (hand === "right" ? SIM.JAB_RIGHT_RECOVERY : SIM.JAB_LEFT_RECOVERY) * speedMult;
-    const lunge = hand === "right" ? SIM.JAB_RIGHT_LUNGE : SIM.JAB_LEFT_LUNGE;
+    const baseStartup = step === 3 ? SIM.CROSS_STARTUP : step === 2 ? SIM.DOUBLE_JAB_STARTUP : SIM.JAB_STARTUP;
+    const active = step === 3 ? SIM.CROSS_ACTIVE : step === 2 ? SIM.DOUBLE_JAB_ACTIVE : SIM.JAB_ACTIVE;
+    const baseRecovery = step === 3 ? SIM.CROSS_RECOVERY : step === 2 ? SIM.DOUBLE_JAB_RECOVERY : SIM.JAB_RECOVERY;
+    const lunge = step === 3 ? SIM.CROSS_LUNGE : step === 2 ? SIM.DOUBLE_JAB_LUNGE : SIM.JAB_LUNGE;
+    const speedMult = isCounter ? 0.72 : 1;
+    const botTelegraph = f.isBot ? SIM.BOT_STARTUP_ADD : 0;
+    const startup = baseStartup * speedMult + botTelegraph;
+    const recovery = baseRecovery * speedMult;
     f.stamina = r2(f.stamina - stamCost);
     f.staminaRegenDelay = SIM.STAMINA_REGEN_DELAY;
     f.action = "jab";
@@ -408,14 +434,14 @@ var RingKingsEngine = (() => {
     f.actionResolved = false;
     f.actionHitLanded = false;
     f.hand = hand;
-    f.nextHand = hand === "left" ? "right" : "left";
+    f.jabStep = step;
     f.lastJabAge = 0;
     f.slipIFrames = 0;
     f.canCounterCancel = false;
-    f.vx = fx * lunge + rx * moveS * 1.1;
-    f.vz = fz * lunge + rz * moveS * 1.1;
+    f.vx = fx * lunge + rx * moveS * 1.4;
+    f.vz = fz * lunge + rz * moveS * 1.4;
     f.stats.thrown += 1;
-    events.push({ type: "jab_throw", side: f.side, hand, isCounter: isFastCounter });
+    events.push({ type: "jab_throw", side: f.side, hand, jabStep: step, isCounter });
     return true;
   }
   function advanceFighter(f, input, dt, events) {
@@ -435,14 +461,14 @@ var RingKingsEngine = (() => {
     }
     if (f.action !== "jab") {
       f.lastJabAge += dt;
-      if (f.lastJabAge > SIM.JAB_CHAIN_WINDOW) f.nextHand = "left";
+      if (f.lastJabAge > SIM.JAB_CHAIN_WINDOW) f.jabStep = 1;
     }
     if (f.action !== "idle" && f.action !== "down") {
       f.actionTimer += dt;
       if (f.action === "slip") {
         f.slipIFrames = Math.max(0, f.slipIFrames - dt);
-        f.vx *= 0.87;
-        f.vz *= 0.87;
+        f.vx *= 0.88;
+        f.vz *= 0.88;
       } else if (f.action === "hitstun") {
         f.vx *= 0.85;
         f.vz *= 0.85;
@@ -481,7 +507,7 @@ var RingKingsEngine = (() => {
     }
     if (f.action === "idle") {
       const { fx, fz, rx, rz } = getBasis(f.yaw);
-      let len = Math.hypot(moveF, moveS);
+      const len = Math.hypot(moveF, moveS);
       const nf = len > 1 ? moveF / len : moveF;
       const ns = len > 1 ? moveS / len : moveS;
       const fwdSpd = nf >= 0 ? SIM.WALK_SPEED_FWD : SIM.WALK_SPEED_BACK;
@@ -504,6 +530,7 @@ var RingKingsEngine = (() => {
       punchPhase: getPunchPhase(f),
       actionResolved: f.actionResolved,
       hand: f.hand,
+      jabStep: f.jabStep,
       slipIFrames: f.slipIFrames,
       slipDir: f.slipDir,
       invulnTimer: f.invulnTimer,
@@ -516,18 +543,19 @@ var RingKingsEngine = (() => {
     if (atkPre.action !== "jab" || atkPre.punchPhase !== "active") return null;
     if (atkPre.actionResolved) return null;
     if (defPre.action === "down" || defPre.invulnTimer > 0) return null;
-    const reach = atkPre.hand === "right" ? SIM.JAB_RIGHT_REACH : SIM.JAB_LEFT_REACH;
+    const reach = atkPre.jabStep === 3 ? SIM.CROSS_REACH : atkPre.jabStep === 2 ? SIM.DOUBLE_JAB_REACH : SIM.JAB_REACH;
     const dist = Math.hypot(atkPre.x - defPre.x, atkPre.z - defPre.z);
     if (dist > reach) return null;
     if (defPre.action === "slip" && defPre.slipIFrames > 0) {
       return { kind: "perfect_slip" };
     }
-    const baseDmg = atkPre.hand === "right" ? SIM.JAB_RIGHT_DMG : SIM.JAB_LEFT_DMG;
+    const baseDmg = atkPre.jabStep === 3 ? SIM.CROSS_DMG : atkPre.jabStep === 2 ? SIM.DOUBLE_JAB_DMG : SIM.JAB_DMG;
     const isCounter = atkPre.counterWindowTimer > 0;
     const mult = isCounter ? SIM.PERFECT_SLIP_COUNTER_MULT : 1;
     return {
       kind: "hit",
       hand: atkPre.hand,
+      jabStep: atkPre.jabStep,
       damage: r2(baseDmg * mult),
       isCounter
     };
@@ -649,14 +677,7 @@ var RingKingsEngine = (() => {
       }
       finishMatch(
         match,
-        {
-          winner,
-          method,
-          round: match.round,
-          timeInRound: SIM.ROUND_DURATION,
-          scores,
-          reason
-        },
+        { winner, method, round: match.round, timeInRound: SIM.ROUND_DURATION, scores, reason },
         events
       );
       return;
@@ -689,7 +710,7 @@ var RingKingsEngine = (() => {
       const attacker = match.fighters[attackerSide];
       const ratio = downed.totalKnockdowns === 1 ? SIM.KD_RECOVERY_FIRST : SIM.KD_RECOVERY_SUBSEQUENT;
       downed.hp = Math.max(15, r2(downed.maxHp * ratio));
-      downed.stamina = Math.max(60, downed.stamina);
+      downed.stamina = Math.max(65, downed.stamina);
       downed.invulnTimer = SIM.KD_RESUME_INVULN;
       resetFighterForResume(downed, 0, downedSide === 0 ? SIM.KD_RESET_DIST : -SIM.KD_RESET_DIST);
       resetFighterForResume(
@@ -740,9 +761,7 @@ var RingKingsEngine = (() => {
   }
   function stepMatch(match, inputs, dt = SIM.DT) {
     const events = [];
-    if (match.phase === "lobby" || match.phase === "finished") {
-      return { events };
-    }
+    if (match.phase === "lobby" || match.phase === "finished") return { events };
     if (match.phase === "countdown") {
       match.phaseTimer = Math.max(0, match.phaseTimer - dt);
       const curInt = Math.ceil(match.phaseTimer);
@@ -839,6 +858,7 @@ var RingKingsEngine = (() => {
         attacker: atk.side,
         defender: def.side,
         hand: out.hand,
+        jabStep: out.jabStep,
         damage: out.damage,
         isCounter: out.isCounter,
         combo: atk.comboCount,
@@ -867,38 +887,36 @@ var RingKingsEngine = (() => {
       triggerKnockdown(match, chosen.attacker, chosen.defender, events);
       return { events };
     }
-    if (match.roundTime <= 0) {
-      handleRoundEnd(match, events);
-    }
+    if (match.roundTime <= 0) handleRoundEnd(match, events);
     return { events };
   }
   var BOT_PROFILES = {
     easy: {
-      preferredDist: 1.9,
+      preferredDist: 2.05,
       strafeRate: 0.45,
-      jabRate: 0.015,
-      chainRate: 0.03,
-      slipRate: 0.018,
-      counterRate: 0.08,
-      mashRate: 0.048
+      jabRate: 0.012,
+      chainRate: 0.025,
+      slipRate: 0.014,
+      counterRate: 0.07,
+      mashRate: 0.045
     },
     medium: {
-      preferredDist: 1.8,
-      strafeRate: 0.65,
-      jabRate: 0.024,
-      chainRate: 0.08,
-      slipRate: 0.075,
-      counterRate: 0.22,
-      mashRate: 0.068
+      preferredDist: 1.95,
+      strafeRate: 0.62,
+      jabRate: 0.02,
+      chainRate: 0.06,
+      slipRate: 0.055,
+      counterRate: 0.18,
+      mashRate: 0.066
     },
     hard: {
-      preferredDist: 1.72,
-      strafeRate: 0.82,
-      jabRate: 0.036,
-      chainRate: 0.16,
-      slipRate: 0.18,
-      counterRate: 0.42,
-      mashRate: 0.086
+      preferredDist: 1.85,
+      strafeRate: 0.78,
+      jabRate: 0.03,
+      chainRate: 0.12,
+      slipRate: 0.13,
+      counterRate: 0.34,
+      mashRate: 0.084
     }
   };
   function computeBotInput(match, side, difficulty, rng) {
@@ -914,33 +932,29 @@ var RingKingsEngine = (() => {
     const opp = match.fighters[otherSide(side)];
     const dist = Math.hypot(opp.x - self.x, opp.z - self.z);
     if (self.counterWindowTimer > 0 && canPerformAction(self, "jab")) {
-      if (dist <= SIM.JAB_RIGHT_REACH && rng() < p.counterRate) {
-        return { moveF: 0.5, moveS: 0, action: "jab", mash: false };
+      if (dist <= SIM.CROSS_REACH && rng() < p.counterRate) {
+        return { moveF: 0.4, moveS: 0, action: "jab", mash: false };
       }
     }
     const oppPhase = getPunchPhase(opp);
-    if (opp.action === "jab" && oppPhase === "startup" && dist <= SIM.JAB_RIGHT_REACH + 0.2 && self.stamina >= SIM.SLIP_STAM && canPerformAction(self, "slip") && rng() < p.slipRate) {
+    if (opp.action === "jab" && oppPhase === "startup" && dist <= SIM.CROSS_REACH + 0.15 && self.stamina >= SIM.SLIP_STAM && canPerformAction(self, "slip") && rng() < p.slipRate) {
       const dir = rng() < 0.45 ? -1 : rng() < 0.9 ? 1 : 0;
       return { moveF: 0, moveS: dir, action: "slip", slipDir: dir, mash: false };
     }
-    if (self.action === "jab" && self.hand === "left" && canPerformAction(self, "jab") && dist <= SIM.JAB_RIGHT_REACH && self.stamina > 26 && rng() < p.chainRate) {
-      return { moveF: 0.4, moveS: 0, action: "jab", mash: false };
+    if (self.action === "jab" && self.jabStep < 3 && canPerformAction(self, "jab") && dist <= SIM.DOUBLE_JAB_REACH && self.stamina > 28 && rng() < p.chainRate) {
+      return { moveF: 0.3, moveS: 0, action: "jab", mash: false };
     }
     if (self.action !== "idle") return createNeutralInput();
-    const circleDir = Math.sin(match.elapsed * 0.75 + side * 2.1) >= 0 ? 1 : -1;
+    const circleDir = Math.sin(match.elapsed * 0.7 + side * 2.1) >= 0 ? 1 : -1;
     let moveF = 0;
-    let moveS = circleDir * p.strafeRate;
-    if (self.stamina < 22) {
-      moveF = -0.8;
-    } else if (dist > p.preferredDist + 0.22) {
-      moveF = 0.85;
-    } else if (dist < p.preferredDist - 0.35) {
-      moveF = -0.55;
-    }
+    const moveS = circleDir * p.strafeRate;
+    if (self.stamina < 24) moveF = -0.8;
+    else if (dist > p.preferredDist + 0.25) moveF = 0.85;
+    else if (dist < p.preferredDist - 0.35) moveF = -0.55;
     if (Math.abs(self.x) > 2.6 || Math.abs(self.z) > 2.6) {
       moveF = Math.max(moveF, 0.4);
     }
-    if (dist <= SIM.JAB_LEFT_REACH && self.stamina > 24 && rng() < p.jabRate) {
+    if (dist <= SIM.JAB_REACH && self.stamina > 24 && rng() < p.jabRate) {
       return { moveF: 0.3, moveS, action: "jab", mash: false };
     }
     return { moveF, moveS, action: null, mash: false };
@@ -962,8 +976,10 @@ var RingKingsEngine = (() => {
       action: f.action,
       actionTimer: r3(f.actionTimer),
       actionDuration: r3(f.actionDuration),
+      actionStartup: r3(f.actionStartup),
       punchPhase: getPunchPhase(f),
       hand: f.hand,
+      jabStep: f.jabStep,
       slipDir: f.slipDir,
       counterWindowTimer: r3(f.counterWindowTimer),
       roundKnockdowns: f.roundKnockdowns,
@@ -995,10 +1011,7 @@ var RingKingsEngine = (() => {
       kdAttacker: match.kdAttacker,
       kdCount: match.kdCount,
       kdProgress: r3(match.kdProgress),
-      result: match.result ? {
-        ...match.result,
-        scores: [match.result.scores[0], match.result.scores[1]]
-      } : null
+      result: match.result ? { ...match.result, scores: [match.result.scores[0], match.result.scores[1]] } : null
     };
   }
   return __toCommonJS(engine_exports);

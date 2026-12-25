@@ -491,10 +491,10 @@ app.get('/', (c) => {
           </section>
 
           <script src="/vendor/three.min.js" defer />
-          <script src="/engine.js?v=7" defer />
-          <script src="/arena.js?v=7" defer />
+          <script src="/engine.js?v=10" defer />
+          <script src="/arena.js?v=10" defer />
           <script src="/audio.js?v=1" defer />
-          <script src="/game.js?v=9" defer />
+          <script src="/game.js?v=10" defer />
         </body>
       </html>
     </>

@@ -100,11 +100,11 @@ export const KITS: Record<KitId, KitColors> = {
 export const SIM = {
   DT: 1 / 60,
 
-  // Full 2D Ring Arena Bounds (8.4m x 8.4m visual ring -> 6.3m x 6.3m playable square)
-  RING_LIMIT: 3.15,
-  MIN_SEP: 1.15,
-  SPAWN_DIST: 1.45,
-  KD_RESET_DIST: 1.4,
+  // Full 2D Ring Arena Bounds (6.4m x 6.4m playable ring floor!)
+  RING_LIMIT: 3.2,
+  MIN_SEP: 1.18,
+  SPAWN_DIST: 1.55,
+  KD_RESET_DIST: 1.5,
 
   // Match Rules
   TOTAL_ROUNDS: 3,
@@ -116,53 +116,65 @@ export const SIM = {
   // Vitals
   MAX_HP: 100,
   MAX_STAMINA: 100,
-  STAMINA_REGEN: 32,
-  STAMINA_REGEN_DELAY: 0.24,
+  STAMINA_REGEN: 38,
+  STAMINA_REGEN_DELAY: 0.18,
 
-  // Smooth 360° Ring Footwork
-  WALK_SPEED_FWD: 4.5,
-  WALK_SPEED_BACK: 3.9,
-  WALK_SPEED_STRAFE: 4.3,
-  WALK_ACCEL: 38,
-  WALK_DECEL: 36,
+  // Fast, Tangible, Responsive 360° Ring Footwork!
+  WALK_SPEED_FWD: 6.4,
+  WALK_SPEED_BACK: 5.6,
+  WALK_SPEED_STRAFE: 6.2,
+  WALK_ACCEL: 56,
+  WALK_DECEL: 48,
 
-  // Simple 1-2 Jab Timing (readable in First-Person so you can react & slip!)
-  JAB_LEFT_STARTUP: 0.13,
-  JAB_LEFT_ACTIVE: 0.08,
-  JAB_LEFT_RECOVERY: 0.13,
-  JAB_LEFT_DMG: 9,
-  JAB_LEFT_STAM: 7,
-  JAB_LEFT_REACH: 2.05,
-  JAB_LEFT_LUNGE: 2.4,
+  // Snappy Jab -> Lightning Double Jab -> Crushing Right Cross (1-1-2!)
+  // Player/PvP jabs feel lightning crisp; Bot telegraphs clearly so dodging is fun & easy!
+  JAB_STARTUP: 0.12,
+  JAB_ACTIVE: 0.09,
+  JAB_RECOVERY: 0.11,
+  JAB_DMG: 8,
+  JAB_STAM: 6,
+  JAB_REACH: 2.45,
+  JAB_LUNGE: 3.6,
 
-  JAB_RIGHT_STARTUP: 0.165,
-  JAB_RIGHT_ACTIVE: 0.085,
-  JAB_RIGHT_RECOVERY: 0.16,
-  JAB_RIGHT_DMG: 14,
-  JAB_RIGHT_STAM: 11,
-  JAB_RIGHT_REACH: 2.15,
-  JAB_RIGHT_LUNGE: 3.2,
+  DOUBLE_JAB_STARTUP: 0.095,
+  DOUBLE_JAB_ACTIVE: 0.09,
+  DOUBLE_JAB_RECOVERY: 0.10,
+  DOUBLE_JAB_DMG: 10,
+  DOUBLE_JAB_STAM: 6,
+  DOUBLE_JAB_REACH: 2.52,
+  DOUBLE_JAB_LUNGE: 4.1,
 
-  JAB_CHAIN_WINDOW: 0.42,
-  JAB_PUSHBACK: 0.32,
-  JAB_HITSTUN: 0.22,
-  JAB_HITSTOP: 0.04,
+  CROSS_STARTUP: 0.16,
+  CROSS_ACTIVE: 0.095,
+  CROSS_RECOVERY: 0.15,
+  CROSS_DMG: 16,
+  CROSS_STAM: 10,
+  CROSS_REACH: 2.60,
+  CROSS_LUNGE: 4.6,
 
-  // Crisp Directional Head Slip / Weave
-  SLIP_DURATION: 0.34,
-  SLIP_IFRAMES: 0.28,
-  SLIP_STAM: 8,
-  SLIP_LATERAL_SPEED: 4.6,
-  SLIP_BACK_SPEED: 2.8,
-  PERFECT_SLIP_STAM_REFUND: 30,
-  PERFECT_SLIP_COUNTER_WINDOW: 1.25,
+  // Bot telegraph multiplier so human players can ALWAYS see & dodge bot punches cleanly!
+  BOT_STARTUP_ADD: 0.16,
+
+  JAB_CHAIN_WINDOW: 0.55,
+  JAB_PUSHBACK: 0.28,
+  JAB_HITSTUN: 0.20,
+  JAB_HITSTOP: 0.038,
+
+  // Super Responsive, Forgiving & Easy Directional Slip / Dodge!
+  SLIP_DURATION: 0.42,
+  SLIP_IFRAMES: 0.38, // Huge clean dodge window!
+  SLIP_STAM: 5,
+  SLIP_LATERAL_SPEED: 6.2,
+  SLIP_BACK_SPEED: 4.2,
+  PERFECT_SLIP_STAM_REFUND: 35,
+  PERFECT_SLIP_COUNTER_WINDOW: 1.45,
   PERFECT_SLIP_COUNTER_MULT: 2.0,
-  HITSTOP_SLIP: 0.065,
-  HITSTOP_COUNTER: 0.095,
+  HITSTOP_SLIP: 0.06,
+  HITSTOP_COUNTER: 0.09,
 
   // Input buffer & Knockdowns
-  INPUT_BUFFER_WINDOW: 0.15,
-  COMBO_WINDOW: 1.35,
+  INPUT_BUFFER_WINDOW: 0.18,
+  COMBO_WINDOW: 1.5,
   ROUND_BREAK_HP_RECOVERY: 0.30,
   KD_RECOVERY_FIRST: 0.45,
   KD_RECOVERY_SUBSEQUENT: 0.32,
@@ -171,12 +183,13 @@ export const SIM = {
   KD_MASH_GAIN_SECOND: 0.045,
   KD_MASH_GAIN_LATER: 0.032,
   KD_PROGRESS_DECAY: 0.04,
-  KD_RESUME_INVULN: 0.6,
+  KD_RESUME_INVULN: 0.65,
 } as const;
 
 export interface FighterConfig {
   name: string;
   kit: KitId;
+  isBot?: boolean;
 }
 
 export interface FighterInput {
@@ -203,11 +216,11 @@ export interface FighterState {
   side: Side;
   name: string;
   kit: KitId;
+  isBot: boolean;
   x: number;
   z: number;
   vx: number;
   vz: number;
-  /** World Y rotation facing opponent (atan2(dx, dz)) */
   yaw: number;
   hp: number;
   maxHp: number;
@@ -221,7 +234,8 @@ export interface FighterState {
   actionResolved: boolean;
   actionHitLanded: boolean;
   hand: PunchHand;
-  nextHand: PunchHand;
+  /** 1 = Jab, 2 = Double Jab, 3 = Power Right Cross (1-1-2!) */
+  jabStep: 1 | 2 | 3;
   lastJabAge: number;
   slipDir: -1 | 0 | 1;
   slipIFrames: number;
@@ -284,13 +298,14 @@ export type CombatEvent =
   | { type: 'bell'; round: number }
   | { type: 'round_start'; round: number }
   | { type: 'round_end'; round: number; score: [number, number] }
-  | { type: 'jab_throw'; side: Side; hand: PunchHand; isCounter: boolean }
+  | { type: 'jab_throw'; side: Side; hand: PunchHand; jabStep: 1 | 2 | 3; isCounter: boolean }
   | { type: 'slip'; side: Side; dir: -1 | 0 | 1 }
   | {
       type: 'hit';
       attacker: Side;
       defender: Side;
       hand: PunchHand;
+      jabStep: 1 | 2 | 3;
       damage: number;
       isCounter: boolean;
       combo: number;
@@ -336,8 +351,10 @@ export interface FighterSnapshot {
   action: FighterAction;
   actionTimer: number;
   actionDuration: number;
+  actionStartup: number;
   punchPhase: PunchPhase | null;
   hand: PunchHand;
+  jabStep: 1 | 2 | 3;
   slipDir: -1 | 0 | 1;
   counterWindowTimer: number;
   roundKnockdowns: number;

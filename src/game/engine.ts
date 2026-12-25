@@ -70,17 +70,21 @@ export function canPerformAction(f: FighterState, next: ActionMove): boolean {
   if (f.action === 'hitstun' || f.action === 'down') return false;
 
   if (f.action === 'slip') {
-    // After a Perfect Slip, immediately rip a lightning counter jab!
-    return next === 'jab' && f.canCounterCancel;
+    // Anytime after a Perfect Slip (or in final 35% of slip), fire a lightning counter jab!
+    if (next === 'jab') {
+      return f.canCounterCancel || f.actionTimer >= f.actionDuration * 0.65;
+    }
+    return false;
   }
 
   // f.action === 'jab'
-  const phase = getPunchPhase(f);
   if (next === 'slip') {
-    // Cancel punch recovery straight into a head slip!
-    return phase === 'recovery';
+    // INSTANT SLIP-CANCEL at ANY point during a punch so dodging ALWAYS feels easy & responsive!
+    return true;
   }
-  // Fluid 1-2 chaining: once left jab lands or enters recovery, fire right straight immediately!
+
+  // Fluid Jab -> Double Jab -> Cross chaining!
+  const phase = getPunchPhase(f);
   return phase === 'recovery' || (phase === 'active' && f.actionHitLanded);
 }
 
@@ -112,6 +116,7 @@ function createFighter(side: Side, config: FighterConfig): FighterState {
     side,
     name: config.name,
     kit: config.kit,
+    isBot: Boolean(config.isBot),
     x: 0,
     z,
     vx: 0,
@@ -129,7 +134,7 @@ function createFighter(side: Side, config: FighterConfig): FighterState {
     actionResolved: false,
     actionHitLanded: false,
     hand: 'left',
-    nextHand: 'left',
+    jabStep: 1,
     lastJabAge: 99,
     slipDir: 0,
     slipIFrames: 0,
@@ -203,7 +208,7 @@ function resetFighterForResume(f: FighterState, x: number, z: number): void {
   f.actionActive = 0;
   f.actionResolved = false;
   f.actionHitLanded = false;
-  f.nextHand = 'left';
+  f.jabStep = 1;
   f.lastJabAge = 99;
   f.slipDir = 0;
   f.slipIFrames = 0;
@@ -214,7 +219,6 @@ function resetFighterForResume(f: FighterState, x: number, z: number): void {
   clearBuffer(f);
 }
 
-/** Auto-face opponent in full 360° 2D space. */
 function updateFacing(f0: FighterState, f1: FighterState): void {
   const dx = f1.x - f0.x;
   const dz = f1.z - f0.z;
@@ -224,7 +228,6 @@ function updateFacing(f0: FighterState, f1: FighterState): void {
   }
 }
 
-/** Keeps both fighters cleanly inside the 2D ring [-3.15, +3.15]² and separated by MIN_SEP. */
 function resolveRingPositions(f0: FighterState, f1: FighterState): void {
   const lim = SIM.RING_LIMIT;
   f0.x = clamp(f0.x, -lim, lim);
@@ -250,36 +253,15 @@ function resolveRingPositions(f0: FighterState, f1: FighterState): void {
     f1.x += nx * overlap * 0.5;
     f1.z += nz * overlap * 0.5;
 
-    // If one fighter hits the ropes, push the other back cleanly so they never overlap in a corner
-    if (f0.x < -lim) {
-      f1.x += -lim - f0.x;
-      f0.x = -lim;
-    } else if (f0.x > lim) {
-      f1.x -= f0.x - lim;
-      f0.x = lim;
-    }
-    if (f0.z < -lim) {
-      f1.z += -lim - f0.z;
-      f0.z = -lim;
-    } else if (f0.z > lim) {
-      f1.z -= f0.z - lim;
-      f0.z = lim;
-    }
+    if (f0.x < -lim) { f1.x += -lim - f0.x; f0.x = -lim; }
+    else if (f0.x > lim) { f1.x -= f0.x - lim; f0.x = lim; }
+    if (f0.z < -lim) { f1.z += -lim - f0.z; f0.z = -lim; }
+    else if (f0.z > lim) { f1.z -= f0.z - lim; f0.z = lim; }
 
-    if (f1.x < -lim) {
-      f0.x += -lim - f1.x;
-      f1.x = -lim;
-    } else if (f1.x > lim) {
-      f0.x -= f1.x - lim;
-      f1.x = lim;
-    }
-    if (f1.z < -lim) {
-      f0.z += -lim - f1.z;
-      f1.z = -lim;
-    } else if (f1.z > lim) {
-      f0.z -= f1.z - lim;
-      f1.z = lim;
-    }
+    if (f1.x < -lim) { f0.x += -lim - f1.x; f1.x = -lim; }
+    else if (f1.x > lim) { f0.x -= f1.x - lim; f1.x = lim; }
+    if (f1.z < -lim) { f0.z += -lim - f1.z; f1.z = -lim; }
+    else if (f1.z > lim) { f0.z -= f1.z - lim; f1.z = lim; }
 
     f0.x = clamp(f0.x, -lim, lim);
     f0.z = clamp(f0.z, -lim, lim);
@@ -290,11 +272,9 @@ function resolveRingPositions(f0: FighterState, f1: FighterState): void {
   updateFacing(f0, f1);
 }
 
-/** Unit forward & right vectors from fighter's yaw facing opponent. */
 function getBasis(yaw: number): { fx: number; fz: number; rx: number; rz: number } {
   const fx = Math.sin(yaw);
   const fz = Math.cos(yaw);
-  // In Three.js right-handed Y-up: right = forward × up = (-fz, fx)
   const rx = -fz;
   const rz = fx;
   return { fx, fz, rx, rz };
@@ -323,7 +303,6 @@ function tryStartAction(
     } else if (moveF < -0.15) {
       dir = 0;
     } else {
-      // Alternate clean left/right head weave when neutral
       dir = f.slipDir === -1 ? 1 : -1;
     }
 
@@ -344,28 +323,43 @@ function tryStartAction(
       f.vx = -fx * SIM.SLIP_BACK_SPEED;
       f.vz = -fz * SIM.SLIP_BACK_SPEED;
     } else {
-      f.vx = rx * dir * SIM.SLIP_LATERAL_SPEED + fx * 0.4;
-      f.vz = rz * dir * SIM.SLIP_LATERAL_SPEED + fz * 0.4;
+      f.vx = rx * dir * SIM.SLIP_LATERAL_SPEED + fx * 0.5;
+      f.vz = rz * dir * SIM.SLIP_LATERAL_SPEED + fz * 0.5;
     }
     events.push({ type: 'slip', side: f.side, dir });
     return true;
   }
 
-  // requested === 'jab' (smart automatic 1-2 alternating left jab -> right power cross!)
-  const isChainingRight =
-    (f.action === 'jab' && f.hand === 'left') ||
-    (f.lastJabAge <= SIM.JAB_CHAIN_WINDOW && f.nextHand === 'right') ||
-    f.counterWindowTimer > 0;
-  const hand: PunchHand = isChainingRight ? 'right' : 'left';
-  const stamCost = hand === 'right' ? SIM.JAB_RIGHT_STAM : SIM.JAB_LEFT_STAM;
+  // requested === 'jab' -> Crisp 1-1-2 cadence: Left Jab (1) -> Lightning Double Jab (2) -> Right Cross Finisher (3)!
+  const inChain = f.action === 'jab' || f.lastJabAge <= SIM.JAB_CHAIN_WINDOW;
+  const isCounter = f.canCounterCancel || f.counterWindowTimer > 0;
+  let step: 1 | 2 | 3;
+  if (isCounter) {
+    step = 3; // Counter fires instant crushing right cross!
+  } else if (inChain) {
+    step = f.jabStep === 1 ? 2 : f.jabStep === 2 ? 3 : 1;
+  } else {
+    step = 1;
+  }
+
+  const hand: PunchHand = step === 3 ? 'right' : 'left';
+  const stamCost =
+    step === 3 ? SIM.CROSS_STAM : step === 2 ? SIM.DOUBLE_JAB_STAM : SIM.JAB_STAM;
   if (f.stamina < stamCost) return false;
 
-  const isFastCounter = f.canCounterCancel || f.counterWindowTimer > 0;
-  const speedMult = isFastCounter ? 0.72 : 1.0;
-  const startup = (hand === 'right' ? SIM.JAB_RIGHT_STARTUP : SIM.JAB_LEFT_STARTUP) * speedMult;
-  const active = hand === 'right' ? SIM.JAB_RIGHT_ACTIVE : SIM.JAB_LEFT_ACTIVE;
-  const recovery = (hand === 'right' ? SIM.JAB_RIGHT_RECOVERY : SIM.JAB_LEFT_RECOVERY) * speedMult;
-  const lunge = hand === 'right' ? SIM.JAB_RIGHT_LUNGE : SIM.JAB_LEFT_LUNGE;
+  const baseStartup =
+    step === 3 ? SIM.CROSS_STARTUP : step === 2 ? SIM.DOUBLE_JAB_STARTUP : SIM.JAB_STARTUP;
+  const active =
+    step === 3 ? SIM.CROSS_ACTIVE : step === 2 ? SIM.DOUBLE_JAB_ACTIVE : SIM.JAB_ACTIVE;
+  const baseRecovery =
+    step === 3 ? SIM.CROSS_RECOVERY : step === 2 ? SIM.DOUBLE_JAB_RECOVERY : SIM.JAB_RECOVERY;
+  const lunge =
+    step === 3 ? SIM.CROSS_LUNGE : step === 2 ? SIM.DOUBLE_JAB_LUNGE : SIM.JAB_LUNGE;
+
+  const speedMult = isCounter ? 0.72 : 1.0;
+  const botTelegraph = f.isBot ? SIM.BOT_STARTUP_ADD : 0;
+  const startup = baseStartup * speedMult + botTelegraph;
+  const recovery = baseRecovery * speedMult;
 
   f.stamina = r2(f.stamina - stamCost);
   f.staminaRegenDelay = SIM.STAMINA_REGEN_DELAY;
@@ -377,14 +371,14 @@ function tryStartAction(
   f.actionResolved = false;
   f.actionHitLanded = false;
   f.hand = hand;
-  f.nextHand = hand === 'left' ? 'right' : 'left';
+  f.jabStep = step;
   f.lastJabAge = 0;
   f.slipIFrames = 0;
   f.canCounterCancel = false;
-  f.vx = fx * lunge + rx * moveS * 1.1;
-  f.vz = fz * lunge + rz * moveS * 1.1;
+  f.vx = fx * lunge + rx * moveS * 1.4;
+  f.vz = fz * lunge + rz * moveS * 1.4;
   f.stats.thrown += 1;
-  events.push({ type: 'jab_throw', side: f.side, hand, isCounter: isFastCounter });
+  events.push({ type: 'jab_throw', side: f.side, hand, jabStep: step, isCounter });
   return true;
 }
 
@@ -411,16 +405,15 @@ function advanceFighter(
   }
   if (f.action !== 'jab') {
     f.lastJabAge += dt;
-    if (f.lastJabAge > SIM.JAB_CHAIN_WINDOW) f.nextHand = 'left';
+    if (f.lastJabAge > SIM.JAB_CHAIN_WINDOW) f.jabStep = 1;
   }
 
-  // Advance active action
   if (f.action !== 'idle' && f.action !== 'down') {
     f.actionTimer += dt;
     if (f.action === 'slip') {
       f.slipIFrames = Math.max(0, f.slipIFrames - dt);
-      f.vx *= 0.87;
-      f.vz *= 0.87;
+      f.vx *= 0.88;
+      f.vz *= 0.88;
     } else if (f.action === 'hitstun') {
       f.vx *= 0.85;
       f.vz *= 0.85;
@@ -444,7 +437,6 @@ function advanceFighter(
     }
   }
 
-  // Execute fresh action or 150ms buffered action
   if (input.action) {
     if (canPerformAction(f, input.action)) {
       if (tryStartAction(f, input.action, moveF, moveS, input.slipDir, events)) {
@@ -461,16 +453,15 @@ function advanceFighter(
     }
   }
 
-  // Full 360° Smooth Ring Footwork when idle (W forward, S back, A strafe left, D strafe right)
+  // Fast, super-tangible 360° ring movement (also allows gentle drift during late jab recovery!)
   if (f.action === 'idle') {
     const { fx, fz, rx, rz } = getBasis(f.yaw);
-    let len = Math.hypot(moveF, moveS);
+    const len = Math.hypot(moveF, moveS);
     const nf = len > 1 ? moveF / len : moveF;
     const ns = len > 1 ? moveS / len : moveS;
     const fwdSpd = nf >= 0 ? SIM.WALK_SPEED_FWD : SIM.WALK_SPEED_BACK;
     const targetVx = fx * nf * fwdSpd + rx * ns * SIM.WALK_SPEED_STRAFE;
     const targetVz = fz * nf * fwdSpd + rz * ns * SIM.WALK_SPEED_STRAFE;
-
     const stopping = Math.abs(moveF) < 0.05 && Math.abs(moveS) < 0.05;
     const accel = stopping ? SIM.WALK_DECEL : SIM.WALK_ACCEL;
     f.vx = moveTowards(f.vx, targetVx, accel * dt);
@@ -480,7 +471,6 @@ function advanceFighter(
   f.x += f.vx * dt;
   f.z += f.vz * dt;
 
-  // Stamina regeneration
   if (f.staminaRegenDelay <= 0 && f.action === 'idle') {
     f.stamina = Math.min(f.maxStamina, r2(f.stamina + SIM.STAMINA_REGEN * dt));
   }
@@ -491,6 +481,7 @@ interface PreSnap {
   punchPhase: PunchPhase | null;
   actionResolved: boolean;
   hand: PunchHand;
+  jabStep: 1 | 2 | 3;
   slipIFrames: number;
   slipDir: -1 | 0 | 1;
   invulnTimer: number;
@@ -505,6 +496,7 @@ function capturePre(f: FighterState): PreSnap {
     punchPhase: getPunchPhase(f),
     actionResolved: f.actionResolved,
     hand: f.hand,
+    jabStep: f.jabStep,
     slipIFrames: f.slipIFrames,
     slipDir: f.slipDir,
     invulnTimer: f.invulnTimer,
@@ -516,14 +508,19 @@ function capturePre(f: FighterState): PreSnap {
 
 type Outcome =
   | { kind: 'perfect_slip' }
-  | { kind: 'hit'; hand: PunchHand; damage: number; isCounter: boolean };
+  | { kind: 'hit'; hand: PunchHand; jabStep: 1 | 2 | 3; damage: number; isCounter: boolean };
 
 function evaluateAttack(atkPre: PreSnap, defPre: PreSnap): Outcome | null {
   if (atkPre.action !== 'jab' || atkPre.punchPhase !== 'active') return null;
   if (atkPre.actionResolved) return null;
   if (defPre.action === 'down' || defPre.invulnTimer > 0) return null;
 
-  const reach = atkPre.hand === 'right' ? SIM.JAB_RIGHT_REACH : SIM.JAB_LEFT_REACH;
+  const reach =
+    atkPre.jabStep === 3
+      ? SIM.CROSS_REACH
+      : atkPre.jabStep === 2
+        ? SIM.DOUBLE_JAB_REACH
+        : SIM.JAB_REACH;
   const dist = Math.hypot(atkPre.x - defPre.x, atkPre.z - defPre.z);
   if (dist > reach) return null;
 
@@ -531,12 +528,18 @@ function evaluateAttack(atkPre: PreSnap, defPre: PreSnap): Outcome | null {
     return { kind: 'perfect_slip' };
   }
 
-  const baseDmg = atkPre.hand === 'right' ? SIM.JAB_RIGHT_DMG : SIM.JAB_LEFT_DMG;
+  const baseDmg =
+    atkPre.jabStep === 3
+      ? SIM.CROSS_DMG
+      : atkPre.jabStep === 2
+        ? SIM.DOUBLE_JAB_DMG
+        : SIM.JAB_DMG;
   const isCounter = atkPre.counterWindowTimer > 0;
   const mult = isCounter ? SIM.PERFECT_SLIP_COUNTER_MULT : 1.0;
   return {
     kind: 'hit',
     hand: atkPre.hand,
+    jabStep: atkPre.jabStep,
     damage: r2(baseDmg * mult),
     isCounter,
   };
@@ -669,25 +672,11 @@ function handleRoundEnd(match: MatchState, events: CombatEvent[]): void {
     let winner: Side | null = null;
     let method: MatchResult['method'] = 'DRAW';
     let reason = 'Split Draw';
-    if (scores[0] > scores[1]) {
-      winner = 0;
-      method = 'DECISION';
-      reason = 'Unanimous Decision';
-    } else if (scores[1] > scores[0]) {
-      winner = 1;
-      method = 'DECISION';
-      reason = 'Unanimous Decision';
-    }
+    if (scores[0] > scores[1]) { winner = 0; method = 'DECISION'; reason = 'Unanimous Decision'; }
+    else if (scores[1] > scores[0]) { winner = 1; method = 'DECISION'; reason = 'Unanimous Decision'; }
     finishMatch(
       match,
-      {
-        winner,
-        method,
-        round: match.round,
-        timeInRound: SIM.ROUND_DURATION,
-        scores,
-        reason,
-      },
+      { winner, method, round: match.round, timeInRound: SIM.ROUND_DURATION, scores, reason },
       events,
     );
     return;
@@ -730,7 +719,7 @@ function stepKnockdown(
     const ratio =
       downed.totalKnockdowns === 1 ? SIM.KD_RECOVERY_FIRST : SIM.KD_RECOVERY_SUBSEQUENT;
     downed.hp = Math.max(15, r2(downed.maxHp * ratio));
-    downed.stamina = Math.max(60, downed.stamina);
+    downed.stamina = Math.max(65, downed.stamina);
     downed.invulnTimer = SIM.KD_RESUME_INVULN;
     resetFighterForResume(downed, 0, downedSide === 0 ? SIM.KD_RESET_DIST : -SIM.KD_RESET_DIST);
     resetFighterForResume(
@@ -789,9 +778,7 @@ export function stepMatch(
   dt: number = SIM.DT,
 ): StepResult {
   const events: CombatEvent[] = [];
-  if (match.phase === 'lobby' || match.phase === 'finished') {
-    return { events };
-  }
+  if (match.phase === 'lobby' || match.phase === 'finished') return { events };
 
   if (match.phase === 'countdown') {
     match.phaseTimer = Math.max(0, match.phaseTimer - dt);
@@ -827,7 +814,6 @@ export function stepMatch(
     return { events };
   }
 
-  // phase === 'fighting'
   if (match.hitstopTimer > 0) {
     match.hitstopTimer = Math.max(0, match.hitstopTimer - dt);
     return { events };
@@ -902,6 +888,7 @@ export function stepMatch(
       attacker: atk.side,
       defender: def.side,
       hand: out.hand,
+      jabStep: out.jabStep,
       damage: out.damage,
       isCounter: out.isCounter,
       combo: atk.comboCount,
@@ -939,9 +926,7 @@ export function stepMatch(
     return { events };
   }
 
-  if (match.roundTime <= 0) {
-    handleRoundEnd(match, events);
-  }
+  if (match.roundTime <= 0) handleRoundEnd(match, events);
   return { events };
 }
 
@@ -957,35 +942,34 @@ interface BotProfile {
 
 const BOT_PROFILES: Record<BotDifficulty, BotProfile> = {
   easy: {
-    preferredDist: 1.9,
+    preferredDist: 2.05,
     strafeRate: 0.45,
-    jabRate: 0.015,
-    chainRate: 0.03,
-    slipRate: 0.018,
-    counterRate: 0.08,
-    mashRate: 0.048,
+    jabRate: 0.012,
+    chainRate: 0.025,
+    slipRate: 0.014,
+    counterRate: 0.07,
+    mashRate: 0.045,
   },
   medium: {
-    preferredDist: 1.8,
-    strafeRate: 0.65,
-    jabRate: 0.024,
-    chainRate: 0.08,
-    slipRate: 0.075,
-    counterRate: 0.22,
-    mashRate: 0.068,
+    preferredDist: 1.95,
+    strafeRate: 0.62,
+    jabRate: 0.020,
+    chainRate: 0.06,
+    slipRate: 0.055,
+    counterRate: 0.18,
+    mashRate: 0.066,
   },
   hard: {
-    preferredDist: 1.72,
-    strafeRate: 0.82,
-    jabRate: 0.036,
-    chainRate: 0.16,
-    slipRate: 0.18,
-    counterRate: 0.42,
-    mashRate: 0.086,
+    preferredDist: 1.85,
+    strafeRate: 0.78,
+    jabRate: 0.030,
+    chainRate: 0.12,
+    slipRate: 0.13,
+    counterRate: 0.34,
+    mashRate: 0.084,
   },
 };
 
-/** Fun, readable 360° ring circling bot that throws telegraphable 1-2 jabs and slips! */
 export function computeBotInput(
   match: MatchState,
   side: Side,
@@ -1005,19 +989,17 @@ export function computeBotInput(
   const opp = match.fighters[otherSide(side)];
   const dist = Math.hypot(opp.x - self.x, opp.z - self.z);
 
-  // Punish right after a Perfect Slip
   if (self.counterWindowTimer > 0 && canPerformAction(self, 'jab')) {
-    if (dist <= SIM.JAB_RIGHT_REACH && rng() < p.counterRate) {
-      return { moveF: 0.5, moveS: 0, action: 'jab', mash: false };
+    if (dist <= SIM.CROSS_REACH && rng() < p.counterRate) {
+      return { moveF: 0.4, moveS: 0, action: 'jab', mash: false };
     }
   }
 
-  // React to opponent throwing a jab -> crisp head slip!
   const oppPhase = getPunchPhase(opp);
   if (
     opp.action === 'jab' &&
     oppPhase === 'startup' &&
-    dist <= SIM.JAB_RIGHT_REACH + 0.2 &&
+    dist <= SIM.CROSS_REACH + 0.15 &&
     self.stamina >= SIM.SLIP_STAM &&
     canPerformAction(self, 'slip') &&
     rng() < p.slipRate
@@ -1026,39 +1008,32 @@ export function computeBotInput(
     return { moveF: 0, moveS: dir, action: 'slip', slipDir: dir, mash: false };
   }
 
-  // Follow-up 1-2 combo
   if (
     self.action === 'jab' &&
-    self.hand === 'left' &&
+    self.jabStep < 3 &&
     canPerformAction(self, 'jab') &&
-    dist <= SIM.JAB_RIGHT_REACH &&
-    self.stamina > 26 &&
+    dist <= SIM.DOUBLE_JAB_REACH &&
+    self.stamina > 28 &&
     rng() < p.chainRate
   ) {
-    return { moveF: 0.4, moveS: 0, action: 'jab', mash: false };
+    return { moveF: 0.3, moveS: 0, action: 'jab', mash: false };
   }
 
   if (self.action !== 'idle') return createNeutralInput();
 
-  // Circle smoothly around the 3D ring!
-  const circleDir = Math.sin(match.elapsed * 0.75 + side * 2.1) >= 0 ? 1 : -1;
+  const circleDir = Math.sin(match.elapsed * 0.7 + side * 2.1) >= 0 ? 1 : -1;
   let moveF = 0;
-  let moveS = circleDir * p.strafeRate;
+  const moveS = circleDir * p.strafeRate;
 
-  if (self.stamina < 22) {
-    moveF = -0.8;
-  } else if (dist > p.preferredDist + 0.22) {
-    moveF = 0.85;
-  } else if (dist < p.preferredDist - 0.35) {
-    moveF = -0.55;
-  }
+  if (self.stamina < 24) moveF = -0.8;
+  else if (dist > p.preferredDist + 0.25) moveF = 0.85;
+  else if (dist < p.preferredDist - 0.35) moveF = -0.55;
 
-  // Avoid backing straight into corners
   if (Math.abs(self.x) > 2.6 || Math.abs(self.z) > 2.6) {
     moveF = Math.max(moveF, 0.4);
   }
 
-  if (dist <= SIM.JAB_LEFT_REACH && self.stamina > 24 && rng() < p.jabRate) {
+  if (dist <= SIM.JAB_REACH && self.stamina > 24 && rng() < p.jabRate) {
     return { moveF: 0.3, moveS, action: 'jab', mash: false };
   }
 
@@ -1082,8 +1057,10 @@ function serializeFighter(f: FighterState): FighterSnapshot {
     action: f.action,
     actionTimer: r3(f.actionTimer),
     actionDuration: r3(f.actionDuration),
+    actionStartup: r3(f.actionStartup),
     punchPhase: getPunchPhase(f),
     hand: f.hand,
+    jabStep: f.jabStep,
     slipDir: f.slipDir,
     counterWindowTimer: r3(f.counterWindowTimer),
     roundKnockdowns: f.roundKnockdowns,
@@ -1117,10 +1094,7 @@ export function serializeMatch(match: MatchState): MatchSnapshot {
     kdCount: match.kdCount,
     kdProgress: r3(match.kdProgress),
     result: match.result
-      ? {
-          ...match.result,
-          scores: [match.result.scores[0], match.result.scores[1]],
-        }
+      ? { ...match.result, scores: [match.result.scores[0], match.result.scores[1]] }
       : null,
   };
 }

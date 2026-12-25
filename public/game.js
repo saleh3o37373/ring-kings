@@ -435,22 +435,25 @@
           const iLanded = ev.attacker === viewerSide;
           AudioFX.sfxPunchHit(ev.isCounter ? 1.35 : ev.hand === 'right' ? 1.05 : 0.72, ev.isCounter);
           if (iLanded) {
-            // Sweat & gold sparks erupt right off opponent's chin in 3D space!
             Arena3D.spawnHitFx(
               fxPool,
               ev.x,
               1.48,
               ev.z,
               ev.hand === 'left' ? 1 : -1,
-              ev.isCounter ? 'counter' : ev.hand === 'right' ? 'cross' : 'jab',
-              ev.isCounter ? 1.45 : 1.05
+              ev.isCounter ? 'counter' : ev.jabStep === 3 ? 'cross' : 'jab',
+              ev.isCounter ? 1.5 : ev.jabStep === 3 ? 1.25 : 1.0
             );
-            Arena3D.addCameraShake(camState, ev.isCounter ? 0.52 : 0.24, 0, 0.15);
+            Arena3D.addCameraShake(camState, ev.isCounter ? 0.56 : ev.jabStep === 3 ? 0.36 : 0.22, 0, 0.16);
             if (ev.isCounter) {
               Arena3D.triggerHitstop(camState, 0.065);
               triggerKoFlash(true);
               showCallout('COUNTER ×2!!', 'gold', 0.95);
               AudioFX.sfxCrowdSwell(0.75);
+            } else if (ev.jabStep === 2) {
+              showCallout('DOUBLE JAB!', 'gold', 0.55);
+            } else if (ev.jabStep === 3) {
+              showCallout('1-1-2 CROSS!!', 'gold', 0.72);
             }
           } else {
             // YOU got hit! Snap first-person camera + red hit flash!
@@ -666,6 +669,11 @@
     if (p1NameEl) p1NameEl.textContent = me.name;
     if (p2NameEl) p2NameEl.textContent = opp.name;
 
+    // CRITICAL FIX: Blur any focused button so pressing Space to Slip NEVER clicks FIGHT BOT / EXIT!
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
     setUiMode('fighting');
   };
 
@@ -680,8 +688,8 @@
     const oppName = botDifficulty === 'hard' ? 'PRO BOT' : botDifficulty === 'easy' ? 'ROOKIE BOT' : 'RIVAL BOT';
 
     localMatch = Engine.createMatch(
-      { name: playerName, kit: selectedKit },
-      { name: oppName, kit: oppKit },
+      { name: playerName, kit: selectedKit, isBot: false },
+      { name: oppName, kit: oppKit, isBot: true },
       { startPhase: 'countdown' }
     );
     renderSnap = Engine.serializeMatch(localMatch);
@@ -897,6 +905,10 @@
   });
 
   window.addEventListener('keyup', (ev) => {
+    // CRITICAL FIX: Prevent Space keyup from clicking any focused button while fighting!
+    if (ev.code === 'Space' && uiMode === 'fighting') {
+      ev.preventDefault();
+    }
     if (ev.code === 'KeyW' || ev.code === 'ArrowUp') keys.fwd = false;
     else if (ev.code === 'KeyS' || ev.code === 'ArrowDown') keys.back = false;
     else if (ev.code === 'KeyA' || ev.code === 'ArrowLeft') keys.left = false;
@@ -1022,7 +1034,7 @@
     // Reticle range & Counter ×2 glow
     if (fpReticleEl) {
       const dist = Math.hypot(pair[1].x - pair[0].x, pair[1].z - pair[0].z);
-      fpReticleEl.classList.toggle('is-in-range', dist <= 2.15 && snap.phase === 'fighting');
+      fpReticleEl.classList.toggle('is-in-range', dist <= 2.55 && snap.phase === 'fighting');
       fpReticleEl.classList.toggle('is-counter', pair[0].counterWindowTimer > 0);
     }
 
