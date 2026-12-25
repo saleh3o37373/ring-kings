@@ -881,8 +881,8 @@ app.get('/', (c) => {
           </section>
 
           <script src="/vendor/three.min.js" defer />
-          <script src="/engine.js?v=5" defer />
-          <script src="/arena.js?v=5" defer />
+          <script src="/engine.js?v=6" defer />
+          <script src="/arena.js?v=6" defer />
           <script src="/audio.js?v=1" defer />
           <script src="/game.js?v=4" defer />
         </body>

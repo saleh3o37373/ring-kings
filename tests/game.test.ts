@@ -301,8 +301,8 @@ describe('Ring Kings — Hono HTTP API & Security Headers', () => {
     const html = await res.text();
     expect(html).toContain('RING KINGS');
     expect(html).toContain('/vendor/three.min.js');
-    expect(html).toContain('/engine.js?v=5');
-    expect(html).toContain('/arena.js?v=5');
+    expect(html).toContain('/engine.js?v=6');
+    expect(html).toContain('/arena.js?v=6');
     expect(html).toContain('/audio.js?v=1');
     expect(html).toContain('/game.js?v=4');
   });

@@ -3259,9 +3259,9 @@
       r.mesh.position.set(x, y, z + 0.08);
       r.mesh.scale.setScalar(0.35);
       r.mesh.visible = true;
-      r.maxLife = isKd ? 0.38 : isCounter ? 0.30 : 0.22;
+      r.maxLife = isKd ? 0.26 : isCounter ? 0.22 : 0.16;
       r.life = r.maxLife;
-      r.maxScale = isKd ? 4.8 : isCounter ? 3.8 : isBlock ? 2.1 : 2.8;
+      r.maxScale = isKd ? 1.45 : isCounter ? 1.15 : isBlock ? 0.72 : 0.90;
       if (isSlip) r.mat.color.setRGB(0.45, 2.1, 2.8);
       else if (isBlock) r.mat.color.setRGB(1.5, 2.0, 2.6);
       else r.mat.color.setRGB(3.0, 2.1, 0.55);
