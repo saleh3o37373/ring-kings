@@ -84,7 +84,7 @@ app.get('/', (c) => {
           />
           <title>RING KINGS — Championship Boxing</title>
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-          <link rel="stylesheet" href="/styles.css?v=1" />
+          <link rel="stylesheet" href="/styles.css?v=5" />
         </head>
 
         <body data-mode="boot">
@@ -137,17 +137,12 @@ app.get('/', (c) => {
             </div>
           </section>
 
-          {/* ── MENU: Live 3D Face-Off Main Menu ───────────────────────────── */}
+          {/* ── MENU: EA Fight Night / DAZN Main Event Dual-Rail Layout ────── */}
           <main id="menu-panel" class="menu-panel" aria-label="Main Menu">
             <header class="menu-topbar">
-              <div class="menu-brand">
-                <span class="live-pill">
-                  <span class="live-dot" aria-hidden="true" />
-                  LIVE ARENA
-                </span>
-                <span class="brand-divider" aria-hidden="true" />
-                <span class="brand-wordmark">RING KINGS</span>
-                <span class="brand-city">· LAS VEGAS</span>
+              <div class="menu-live-tag">
+                <span class="live-dot" aria-hidden="true" />
+                <span>LIVE ARENA · 3 ROUNDS · 1:30 · 10-PT MUST</span>
               </div>
 
               <button
@@ -190,248 +185,215 @@ app.get('/', (c) => {
               </button>
             </header>
 
-            {/* Restrained Broadcast Sanction Bug (top-right, desktop only, keeps center clear) */}
-            <aside class="menu-sanction" aria-hidden="true">
-              <div class="sanction-kicker">CHAMPIONSHIP RULES</div>
-              <div class="sanction-line">3 ROUNDS · 1:30 · 10-PT MUST</div>
-            </aside>
-
-            {/* Left-Side Floating Fighter Customization Card */}
+            {/* LEFT FLOATING CHAMPIONSHIP PANEL */}
             <aside
               id="fighter-card"
-              class="corner-card"
+              class="rail-panel rail-panel--left corner-card"
               data-archetype="technician"
-              aria-label="Fighter Customization"
+              data-kit="crimson"
+              aria-label="Fighter Profile and Customization"
             >
-              <div class="corner-card-head">
-                <span class="corner-kicker">YOUR CORNER</span>
-                <span id="arch-trait" class="corner-trait">SLIP + COUNTER</span>
-              </div>
-
-              <div class="arch-tabs" role="tablist" aria-label="Fighting Archetype">
-                <button
-                  class="arch-tab is-active"
-                  type="button"
-                  role="tab"
-                  aria-selected="true"
-                  data-archetype="technician"
-                >
-                  TECH
-                </button>
-                <button
-                  class="arch-tab"
-                  type="button"
-                  role="tab"
-                  aria-selected="false"
-                  data-archetype="slugger"
-                >
-                  SLUGGER
-                </button>
-                <button
-                  class="arch-tab"
-                  type="button"
-                  role="tab"
-                  aria-selected="false"
-                  data-archetype="phantom"
-                >
-                  PHANTOM
-                </button>
-                <button
-                  class="arch-tab"
-                  type="button"
-                  role="tab"
-                  aria-selected="false"
-                  data-archetype="ironchin"
-                >
-                  IRON CHIN
-                </button>
-              </div>
-
-              <div class="arch-meta">
-                <div id="arch-name" class="arch-name">TECHNICIAN</div>
-                <p id="arch-desc" class="arch-desc">
-                  Crisp jabs, tight guard &amp; lethal counters.
-                </p>
-              </div>
-
-              <div class="arch-stats">
-                <div class="stat-row">
-                  <span class="stat-label">POWER</span>
-                  <div class="stat-track">
-                    <div id="stat-power" class="stat-fill stat-fill--power" />
-                  </div>
+              <div class="crest-header">
+                <svg class="crest-emblem" viewBox="0 0 88 56" fill="none" aria-hidden="true">
+                  <path
+                    d="M10 42L18 16L34 29L44 10L54 29L70 16L78 42H10Z"
+                    stroke="#f5b82e"
+                    stroke-width="3.2"
+                    stroke-linejoin="round"
+                  />
+                  <path d="M12 48H76" stroke="#e11d48" stroke-width="3.2" stroke-linecap="square" />
+                  <path d="M44 23L49 30L44 37L39 30L44 23Z" fill="#e11d48" />
+                </svg>
+                <div class="crest-copy">
+                  <h1 class="crest-title">RING KINGS</h1>
+                  <span class="crest-badge">FIGHT NIGHT LAS VEGAS</span>
                 </div>
-                <div class="stat-row">
-                  <span class="stat-label">SPEED</span>
-                  <div class="stat-track">
-                    <div id="stat-speed" class="stat-fill stat-fill--speed" />
-                  </div>
+              </div>
+
+              <div class="field-block">
+                <label class="rail-label" for="fighter-name">YOUR RING NAME</label>
+                <input
+                  id="fighter-name"
+                  class="ring-name-input"
+                  type="text"
+                  name="fighterName"
+                  minlength={2}
+                  maxlength={18}
+                  required
+                  autocomplete="off"
+                  autocapitalize="characters"
+                  spellcheck={false}
+                  placeholder="ENTER FIGHTER NAME"
+                />
+              </div>
+
+              <div class="field-block">
+                <div class="rail-label-row">
+                  <span class="rail-label">FIGHTING STYLE</span>
+                  <span id="arch-trait" class="perk-badge">SLIP + COUNTER</span>
                 </div>
-                <div class="stat-row">
-                  <span class="stat-label">CHIN</span>
-                  <div class="stat-track">
-                    <div id="stat-chin" class="stat-fill stat-fill--chin" />
+
+                <div class="arch-grid" role="tablist" aria-label="Fighting Archetype">
+                  <button
+                    class="arch-tab is-active"
+                    type="button"
+                    role="tab"
+                    aria-selected="true"
+                    data-archetype="technician"
+                  >
+                    <span class="arch-tab-name">TECHNICIAN</span>
+                    <span class="arch-tab-role">ALL-AROUND</span>
+                  </button>
+                  <button
+                    class="arch-tab"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    data-archetype="slugger"
+                  >
+                    <span class="arch-tab-name">SLUGGER</span>
+                    <span class="arch-tab-role">KO POWER</span>
+                  </button>
+                  <button
+                    class="arch-tab"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    data-archetype="phantom"
+                  >
+                    <span class="arch-tab-name">PHANTOM</span>
+                    <span class="arch-tab-role">EVASION</span>
+                  </button>
+                  <button
+                    class="arch-tab"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    data-archetype="ironchin"
+                  >
+                    <span class="arch-tab-name">IRON CHIN</span>
+                    <span class="arch-tab-role">TANK GUARD</span>
+                  </button>
+                </div>
+
+                <div class="arch-meta">
+                  <div id="arch-name" class="arch-name">THE TECHNICIAN</div>
+                  <p id="arch-desc" class="arch-desc">
+                    Balanced precision and crisp combinations.
+                  </p>
+                </div>
+
+                <div class="arch-stats">
+                  <div class="stat-row">
+                    <span class="stat-label">PWR</span>
+                    <div class="stat-track">
+                      <div id="stat-power" class="stat-fill stat-fill--power" />
+                    </div>
+                    <span id="stat-power-val" class="stat-num">86</span>
+                  </div>
+                  <div class="stat-row">
+                    <span class="stat-label">SPD</span>
+                    <div class="stat-track">
+                      <div id="stat-speed" class="stat-fill stat-fill--speed" />
+                    </div>
+                    <span id="stat-speed-val" class="stat-num">92</span>
+                  </div>
+                  <div class="stat-row">
+                    <span class="stat-label">CHN</span>
+                    <div class="stat-track">
+                      <div id="stat-chin" class="stat-fill stat-fill--chin" />
+                    </div>
+                    <span id="stat-chin-val" class="stat-num">88</span>
                   </div>
                 </div>
               </div>
 
               <div class="kit-section">
-                <span class="kit-label">KIT COLOR</span>
+                <div class="rail-label-row">
+                  <span class="rail-label">GLOVE &amp; TRUNK KIT</span>
+                  <span id="kit-name" class="kit-active-name">CRIMSON</span>
+                </div>
                 <div class="kit-orbs" role="group" aria-label="Fighter kit color">
-                  <button
-                    class="kit-orb kit-orb--crimson is-active"
-                    type="button"
-                    data-kit="crimson"
-                    aria-pressed="true"
-                    aria-label="Crimson kit"
-                  />
-                  <button
-                    class="kit-orb kit-orb--cobalt"
-                    type="button"
-                    data-kit="cobalt"
-                    aria-pressed="false"
-                    aria-label="Cobalt kit"
-                  />
-                  <button
-                    class="kit-orb kit-orb--gold"
-                    type="button"
-                    data-kit="gold"
-                    aria-pressed="false"
-                    aria-label="Gold kit"
-                  />
-                  <button
-                    class="kit-orb kit-orb--emerald"
-                    type="button"
-                    data-kit="emerald"
-                    aria-pressed="false"
-                    aria-label="Emerald kit"
-                  />
-                  <button
-                    class="kit-orb kit-orb--obsidian"
-                    type="button"
-                    data-kit="obsidian"
-                    aria-pressed="false"
-                    aria-label="Obsidian kit"
-                  />
-                  <button
-                    class="kit-orb kit-orb--frost"
-                    type="button"
-                    data-kit="frost"
-                    aria-pressed="false"
-                    aria-label="Frost kit"
-                  />
+                  <button class="kit-orb kit-orb--crimson is-active" type="button" data-kit="crimson" aria-pressed="true" aria-label="Crimson kit" />
+                  <button class="kit-orb kit-orb--cobalt" type="button" data-kit="cobalt" aria-pressed="false" aria-label="Cobalt kit" />
+                  <button class="kit-orb kit-orb--gold" type="button" data-kit="gold" aria-pressed="false" aria-label="Gold kit" />
+                  <button class="kit-orb kit-orb--emerald" type="button" data-kit="emerald" aria-pressed="false" aria-label="Emerald kit" />
+                  <button class="kit-orb kit-orb--obsidian" type="button" data-kit="obsidian" aria-pressed="false" aria-label="Obsidian kit" />
+                  <button class="kit-orb kit-orb--frost" type="button" data-kit="frost" aria-pressed="false" aria-label="Frost kit" />
                 </div>
               </div>
             </aside>
 
-            {/* Bottom Smoked-Glass Fight Launch Dock */}
-            <section class="launch-dock" aria-label="Fight Launch Controls">
+            {/* RIGHT FLOATING FIGHT CARD / MODE LAUNCHER */}
+            <section id="fight-card" class="rail-panel rail-panel--right" aria-label="Fight Modes">
               <div id="menu-error" class="menu-error" role="alert" aria-live="polite" />
 
-              <div class="launch-dock-inner">
-                {/* Fighter Name */}
-                <div class="dock-group dock-group--name">
-                  <label class="dock-label" for="fighter-name">FIGHTER NAME</label>
+              <article id="online-hero-card" class="mode-card mode-card--hero">
+                <div class="mode-card-head">
+                  <span class="mode-kicker">
+                    <span class="live-dot" aria-hidden="true" />
+                    ONLINE 1V1
+                  </span>
+                  <span class="mode-chip">MAIN EVENT</span>
+                </div>
+                <h2 class="mode-title">FIGHT A FRIEND</h2>
+                <p id="invite-banner" class="invite-banner" hidden>
+                  INVITE DETECTED — PRESS JOIN TO ENTER RING
+                </p>
+                <button id="btn-create-ring" class="btn btn-gold btn-block btn-hero" type="button">
+                  CREATE PRIVATE RING
+                </button>
+                <div class="join-divider"><span>OR ENTER RING CODE</span></div>
+                <div class="join-inline">
                   <input
-                    id="fighter-name"
-                    class="dock-input"
+                    id="join-code"
+                    class="ring-code-input"
                     type="text"
-                    name="fighterName"
-                    minlength={2}
-                    maxlength={18}
-                    required
+                    name="joinCode"
+                    minlength={4}
+                    maxlength={4}
+                    inputmode="text"
                     autocomplete="off"
                     autocapitalize="characters"
                     spellcheck={false}
-                    placeholder="ENTER NAME"
+                    placeholder="K7X2"
+                    aria-label="4-character ring code"
                   />
+                  <button id="btn-join-ring" class="btn btn-outline btn-join" type="button">
+                    JOIN
+                  </button>
                 </div>
+              </article>
 
-                <span class="dock-sep" aria-hidden="true" />
-
-                {/* Online 1v1 */}
-                <div class="dock-group dock-group--online">
-                  <span class="dock-label">ONLINE 1V1</span>
-                  <div class="dock-row">
-                    <button id="btn-create-ring" class="btn btn-gold" type="button">
-                      CREATE RING
-                    </button>
-                    <div class="join-inline">
-                      <input
-                        id="join-code"
-                        class="dock-code-input"
-                        type="text"
-                        name="joinCode"
-                        minlength={4}
-                        maxlength={4}
-                        inputmode="text"
-                        autocomplete="off"
-                        autocapitalize="characters"
-                        spellcheck={false}
-                        placeholder="CODE"
-                        aria-label="4-character ring code"
-                      />
-                      <button id="btn-join-ring" class="btn btn-outline" type="button">
-                        JOIN
-                      </button>
-                    </div>
-                  </div>
+              <article class="mode-card mode-card--ai">
+                <div class="mode-card-head">
+                  <span class="mode-kicker mode-kicker--red">SOLO BOUT</span>
+                  <span class="mode-sub">3 ROUNDS</span>
                 </div>
-
-                <span class="dock-sep" aria-hidden="true" />
-
-                {/* VS AI Bot */}
-                <div class="dock-group dock-group--ai">
-                  <span class="dock-label">VS AI BOT</span>
-                  <div class="dock-row">
-                    <div
-                      id="ai-diff-group"
-                      class="diff-group"
-                      role="group"
-                      aria-label="AI Difficulty"
-                    >
-                      <button
-                        class="diff-pill"
-                        type="button"
-                        data-difficulty="rookie"
-                        aria-pressed="false"
-                      >
-                        ROOKIE
-                      </button>
-                      <button
-                        class="diff-pill is-active"
-                        type="button"
-                        data-difficulty="contender"
-                        aria-pressed="true"
-                      >
-                        CONTENDER
-                      </button>
-                      <button
-                        class="diff-pill"
-                        type="button"
-                        data-difficulty="champion"
-                        aria-pressed="false"
-                      >
-                        CHAMPION
-                      </button>
-                    </div>
-                    <button id="btn-fight-ai" class="btn btn-crimson" type="button">
-                      FIGHT AI
-                    </button>
-                  </div>
+                <h2 class="mode-title mode-title--sm">VS AI CONTENDER</h2>
+                <div id="ai-diff-group" class="diff-group" role="group" aria-label="AI Difficulty">
+                  <button class="diff-pill" type="button" data-difficulty="rookie" aria-pressed="false">ROOKIE</button>
+                  <button class="diff-pill is-active" type="button" data-difficulty="contender" aria-pressed="true">CONTENDER</button>
+                  <button class="diff-pill" type="button" data-difficulty="champion" aria-pressed="false">CHAMPION</button>
                 </div>
+                <button id="btn-fight-ai" class="btn btn-crimson btn-block btn-cta" type="button">
+                  STEP IN THE RING
+                </button>
+              </article>
 
-                <span class="dock-sep" aria-hidden="true" />
-
-                {/* Local 2P */}
-                <div class="dock-group dock-group--local">
-                  <span class="dock-label">SAME DEVICE</span>
-                  <div class="dock-row">
-                    <button id="btn-local-2p" class="btn btn-cobalt" type="button">
-                      LOCAL 2P
-                    </button>
-                  </div>
-                </div>
+              <div class="mode-utility-row">
+                <button id="btn-local-2p" class="btn btn-cobalt btn-util" type="button">
+                  LOCAL 2P
+                </button>
+                <button
+                  id="btn-controls-menu"
+                  class="btn btn-outline btn-util"
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-controls="controls-modal"
+                >
+                  CONTROLS &amp; COMBOS
+                </button>
               </div>
             </section>
           </main>
@@ -541,6 +503,10 @@ app.get('/', (c) => {
                     </div>
                   </div>
                 </div>
+                <div id="p1-combo" class="hud-combo hud-combo--p1" aria-live="polite" hidden>
+                  <span class="combo-lbl">COMBO</span>
+                  <span id="p1-combo-num" class="combo-num">×2</span>
+                </div>
               </div>
 
               {/* Center Broadcast Clock Plate */}
@@ -586,6 +552,15 @@ app.get('/', (c) => {
                         stroke-linecap="round"
                       />
                     </svg>
+                  </button>
+                  <button
+                    id="btn-controls-hud"
+                    class="hud-icon-btn"
+                    type="button"
+                    aria-label="Controls and combos"
+                    title="Controls & Combos"
+                  >
+                    ?
                   </button>
                   <button
                     id="btn-hud-exit"
@@ -634,6 +609,10 @@ app.get('/', (c) => {
                     </div>
                   </div>
                 </div>
+                <div id="p2-combo" class="hud-combo hud-combo--p2" aria-live="polite" hidden>
+                  <span class="combo-lbl">COMBO</span>
+                  <span id="p2-combo-num" class="combo-num">×2</span>
+                </div>
               </div>
             </header>
 
@@ -652,23 +631,30 @@ app.get('/', (c) => {
               </div>
             </div>
 
-            {/* Bottom Compact Controls Strip (Desktop) */}
+            {/* Bottom Compact Controls Strip (Desktop, live active key highlight!) */}
             <footer class="hud-controls-desktop" aria-hidden="true">
               <div id="controls-p1" class="controls-strip">
-                <span class="ctrl-item"><kbd>A</kbd><kbd>D</kbd> MOVE</span>
-                <span class="ctrl-item"><kbd>W</kbd> BLOCK</span>
-                <span class="ctrl-item"><kbd>S</kbd> SLIP</span>
-                <span class="ctrl-item"><kbd>J</kbd> JAB</span>
-                <span class="ctrl-item"><kbd>K</kbd> CROSS</span>
-                <span class="ctrl-item"><kbd>L</kbd> HOOK</span>
-                <span class="ctrl-item"><kbd>U</kbd> UPPER</span>
+                <span class="ctrl-item" data-key="left"><kbd>A</kbd> LEFT</span>
+                <span class="ctrl-item" data-key="right"><kbd>D</kbd> RIGHT</span>
+                <span class="ctrl-item" data-key="dash"><kbd>2×</kbd>/<kbd>⇧</kbd> DASH</span>
+                <span class="ctrl-item" data-key="block"><kbd>W</kbd>/<kbd>F</kbd> GUARD</span>
+                <span class="ctrl-item" data-key="slip"><kbd>S</kbd>/<kbd>␣</kbd>/<kbd>Q</kbd><kbd>E</kbd> SLIP</span>
+                <span class="ctrl-sep" />
+                <span class="ctrl-item" data-key="jab"><kbd>J</kbd>/<kbd>LMB</kbd> JAB</span>
+                <span class="ctrl-item" data-key="cross"><kbd>K</kbd>/<kbd>2×LMB</kbd> CROSS</span>
+                <span class="ctrl-item" data-key="hook"><kbd>L</kbd>/<kbd>RMB</kbd> HOOK</span>
+                <span class="ctrl-item" data-key="uppercut"><kbd>U</kbd>/<kbd>⇧+CLK</kbd> UPPER</span>
               </div>
               <div id="controls-p2" class="controls-strip controls-strip--p2" hidden>
                 <span class="ctrl-badge">P2</span>
-                <span class="ctrl-item"><kbd>←</kbd><kbd>→</kbd> MOVE</span>
-                <span class="ctrl-item"><kbd>↑</kbd> BLOCK</span>
-                <span class="ctrl-item"><kbd>↓</kbd> SLIP</span>
-                <span class="ctrl-item"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> PUNCH</span>
+                <span class="ctrl-item" data-p2-key="left"><kbd>←</kbd></span>
+                <span class="ctrl-item" data-p2-key="right"><kbd>→</kbd></span>
+                <span class="ctrl-item" data-p2-key="block"><kbd>↑</kbd> GUARD</span>
+                <span class="ctrl-item" data-p2-key="slip"><kbd>↓</kbd> SLIP</span>
+                <span class="ctrl-item" data-p2-key="jab"><kbd>1</kbd> JAB</span>
+                <span class="ctrl-item" data-p2-key="cross"><kbd>2</kbd> CROSS</span>
+                <span class="ctrl-item" data-p2-key="hook"><kbd>3</kbd> HOOK</span>
+                <span class="ctrl-item" data-p2-key="uppercut"><kbd>4</kbd> UPPER</span>
               </div>
             </footer>
 
@@ -843,11 +829,62 @@ app.get('/', (c) => {
             </div>
           </section>
 
+          {/* ── CONTROLS & COMBOS MODAL ───────────────────────────────────── */}
+          <section
+            id="controls-modal"
+            class="overlay-screen controls-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="controls-modal-title"
+            hidden
+          >
+            <div class="controls-card">
+              <header class="controls-card-head">
+                <div>
+                  <div class="controls-kicker">FIGHTER BRIEFING</div>
+                  <h2 id="controls-modal-title" class="controls-title">CONTROLS &amp; COMBOS</h2>
+                </div>
+                <button id="btn-controls-close" class="btn btn-outline btn-close" type="button" aria-label="Close controls">
+                  ✕
+                </button>
+              </header>
+              <div class="controls-grid">
+                <div class="controls-col">
+                  <h3 class="ctrl-col-title">FOOTWORK &amp; DEFENSE</h3>
+                  <ul class="ctrl-list">
+                    <li><span><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd></span><span>Step In / Out</span></li>
+                    <li><span><kbd>2×A/D</kbd> or <kbd>⇧</kbd></span><span>Quick-Step Dash (Evade!)</span></li>
+                    <li><span><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>F</kbd></span><span>Hold High Guard</span></li>
+                    <li><span><kbd>S</kbd> / <kbd>↓</kbd> / <kbd>SPACE</kbd></span><span>Duck / Bob &amp; Weave</span></li>
+                    <li><span><kbd>Q</kbd> or <kbd>A+S</kbd></span><span>Mayweather Pull-Back</span></li>
+                    <li><span><kbd>E</kbd> or <kbd>D+S</kbd></span><span>Slip Inside</span></li>
+                  </ul>
+                </div>
+                <div class="controls-col">
+                  <h3 class="ctrl-col-title">STRIKES &amp; MOUSE (1P / ONLINE)</h3>
+                  <ul class="ctrl-list">
+                    <li><span><kbd>J</kbd> / <kbd>LMB</kbd></span><span>Jab (2× LMB = 1-2 Cross)</span></li>
+                    <li><span><kbd>K</kbd></span><span>Rear Cross</span></li>
+                    <li><span><kbd>L</kbd> / <kbd>RMB</kbd></span><span>Power Hook (Rocks!)</span></li>
+                    <li><span><kbd>U</kbd> / <kbd>⇧+Click</kbd></span><span>Uppercut (Breaks Guard)</span></li>
+                    <li><span><kbd>MMB</kbd> / <kbd>Side Btn</kbd></span><span>Quick Slip</span></li>
+                  </ul>
+                </div>
+              </div>
+              <div class="combos-strip">
+                <span class="combo-chip"><b>1-2-HOOK</b> <kbd>J</kbd>→<kbd>K</kbd>→<kbd>L</kbd></span>
+                <span class="combo-chip"><b>SLIP COUNTER</b> <kbd>S</kbd>→<kbd>L</kbd> <em>1.65× DMG</em></span>
+                <span class="combo-chip"><b>GUARD BREAKER</b> <kbd>J</kbd>→<kbd>U</kbd></span>
+                <span class="combo-chip"><b>LOCAL 2P</b> <kbd>←→↑↓</kbd> + <kbd>1-4</kbd></span>
+              </div>
+            </div>
+          </section>
+
           <script src="/vendor/three.min.js" defer />
-          <script src="/engine.js?v=1" defer />
-          <script src="/arena.js?v=3" defer />
+          <script src="/engine.js?v=5" defer />
+          <script src="/arena.js?v=5" defer />
           <script src="/audio.js?v=1" defer />
-          <script src="/game.js?v=3" defer />
+          <script src="/game.js?v=4" defer />
         </body>
       </html>
     </>

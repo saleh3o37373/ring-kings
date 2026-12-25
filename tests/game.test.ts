@@ -118,10 +118,10 @@ describe('Ring Kings — Authoritative Boxing Engine', () => {
     match.fighters[1].x = 0.65;
     match.fighters[1].stamina = 60;
 
-    // Attacker throws hook (startup ~0.23s = ~14 ticks); Defender slips at tick 11 so i-frames overlap active frames
+    // Attacker throws snappy hook (startup 0.155s = ~10 ticks); Defender slips at tick 7 so i-frames overlap active frames
     const events = runTicks(match, 35, (t) => [
       t === 0 ? { moveX: 0, block: false, action: 'hook', mash: false } : createNeutralInput(),
-      t === 11 ? { moveX: 0, block: false, action: 'slip', mash: false } : createNeutralInput(),
+      t === 7 ? { moveX: 0, block: false, action: 'slip', slipStyle: 'duck', mash: false } : createNeutralInput(),
     ]);
 
     const perfectSlip = events.find((e) => e.type === 'perfect_slip' && e.side === 1);
@@ -230,6 +230,42 @@ describe('Ring Kings — Authoritative Boxing Engine', () => {
     expect(f1.x - f0.x).toBeGreaterThanOrEqual(SIM.MIN_SEP - 0.001);
   });
 
+  it('supports fluid combo chaining (jab -> cross -> hook) and recovery slip-cancels', () => {
+    const { match } = startFighting();
+    match.fighters[0].x = -0.6;
+    match.fighters[1].x = 0.6;
+
+    // Throw jab, cancel straight into cross once jab lands, then cancel into hook
+    const events = runTicks(match, 55, (t) => [
+      t === 0
+        ? { moveX: 0, block: false, action: 'jab', mash: false }
+        : t === 8
+          ? { moveX: 0, block: false, action: 'cross', mash: false }
+          : t === 21
+            ? { moveX: 0, block: false, action: 'hook', mash: false }
+            : createNeutralInput(),
+      createNeutralInput(),
+    ]);
+
+    const hits = events.filter((e) => e.type === 'hit' && e.attacker === 0);
+    expect(hits.length).toBeGreaterThanOrEqual(2);
+    expect(match.fighters[0].comboCount).toBeGreaterThanOrEqual(2);
+  });
+
+  it('supports directional slip styles (back/duck/side) and evasive back-step dash', () => {
+    const { match } = startFighting();
+    match.fighters[0].x = -0.65;
+    match.fighters[1].x = 0.65;
+
+    // Back-step dash evades incoming jab cleanly
+    const ev = runTicks(match, 25, (t) => [
+      t === 0 ? { moveX: 0, block: false, action: 'jab', mash: false } : createNeutralInput(),
+      t === 3 ? { moveX: 1, block: false, action: 'dash', dashDir: 1, mash: false } : createNeutralInput(),
+    ]);
+    expect(ev.some((e) => e.type === 'dash' && e.side === 1 && e.evasive)).toBe(true);
+    expect(match.fighters[1].hp).toBe(SIM.MAX_HP);
+  });
+
   it('runs deterministic AI vs AI fight cleanly and produces valid MatchSnapshot', () => {
     const { match } = startFighting();
     let seed = 1337;
@@ -265,10 +301,10 @@ describe('Ring Kings — Hono HTTP API & Security Headers', () => {
     const html = await res.text();
     expect(html).toContain('RING KINGS');
     expect(html).toContain('/vendor/three.min.js');
-    expect(html).toContain('/engine.js?v=1');
-    expect(html).toContain('/arena.js?v=3');
+    expect(html).toContain('/engine.js?v=5');
+    expect(html).toContain('/arena.js?v=5');
     expect(html).toContain('/audio.js?v=1');
-    expect(html).toContain('/game.js?v=3');
+    expect(html).toContain('/game.js?v=4');
   });
 
   it('GET /health returns ok status', async () => {

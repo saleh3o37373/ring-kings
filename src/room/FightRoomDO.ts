@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  canCancelAction,
   createMatch,
   isActiveMatchPhase,
   otherSide,
@@ -11,6 +12,7 @@ import {
   isActiveMove,
   isArchetypeId,
   isKitId,
+  isSlipStyle,
   type ActiveMove,
   type CombatEvent,
   type FighterConfig,
@@ -19,10 +21,11 @@ import {
   type MatchSnapshot,
   type MatchState,
   type Side,
+  type SlipStyle,
 } from '../game/types';
 
 const TICK_MS = 33; // ~30Hz server broadcast (2 × 1/60s substeps per tick)
-const ACTION_BUFFER_SUBSTEPS = 6; // 100ms forgiveness window
+const ACTION_BUFFER_SUBSTEPS = 9; // 150ms forgiveness window
 const MAX_ACTION_QUEUE = 4;
 const MAX_MASH_QUEUE = 3;
 const MIN_MASH_INTERVAL_MS = 40;
@@ -85,6 +88,7 @@ export type ServerMessage =
 interface QueuedAction {
   action: ActiveMove;
   dashDir?: -1 | 1;
+  slipStyle?: SlipStyle;
   ttl: number;
 }
 
@@ -465,14 +469,16 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
     if (this.match.phase === 'fighting' && isActiveMove(msg.action)) {
       const dashDir: -1 | 1 | undefined =
         msg.dashDir === 1 || msg.dashDir === -1 ? msg.dashDir : undefined;
+      const slipStyle: SlipStyle | undefined = isSlipStyle(msg.slipStyle)
+        ? msg.slipStyle
+        : undefined;
       if (slot.actionQueue.length >= MAX_ACTION_QUEUE) {
         slot.actionQueue.shift();
       }
-      slot.actionQueue.push(
-        dashDir !== undefined
-          ? { action: msg.action, dashDir, ttl: ACTION_BUFFER_SUBSTEPS }
-          : { action: msg.action, ttl: ACTION_BUFFER_SUBSTEPS },
-      );
+      const entry: QueuedAction = { action: msg.action, ttl: ACTION_BUFFER_SUBSTEPS };
+      if (dashDir !== undefined) entry.dashDir = dashDir;
+      if (slipStyle !== undefined) entry.slipStyle = slipStyle;
+      slot.actionQueue.push(entry);
     }
 
     if (
@@ -517,16 +523,24 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
 
     slot.mashQueue = 0;
     const fighter = this.match.fighters[side];
+    if (fighter.action === 'down') {
+      slot.actionQueue = [];
+      return { moveX: 0, block: false, action: null, mash: false };
+    }
+
     let action: ActiveMove | null = null;
     let dashDir: -1 | 1 | undefined;
+    let slipStyle: SlipStyle | undefined;
 
-    if (fighter.action === 'idle' || fighter.action === 'block') {
-      const next = slot.actionQueue.shift();
-      if (next) {
-        action = next.action;
-        dashDir = next.dashDir;
-      }
-    } else if (slot.actionQueue.length > 0) {
+    const head = slot.actionQueue[0];
+    if (head && canCancelAction(fighter, head.action)) {
+      slot.actionQueue.shift();
+      action = head.action;
+      dashDir = head.dashDir;
+      slipStyle = head.slipStyle;
+    }
+
+    if (slot.actionQueue.length > 0) {
       const retained: QueuedAction[] = [];
       for (const item of slot.actionQueue) {
         const nextTtl = item.ttl - 1;
@@ -535,9 +549,15 @@ export class FightRoomDO extends DurableObject<FightRoomEnv> {
       slot.actionQueue = retained;
     }
 
-    return dashDir !== undefined
-      ? { moveX: slot.moveX, block: slot.block, action, dashDir, mash: false }
-      : { moveX: slot.moveX, block: slot.block, action, mash: false };
+    const out: FighterInput = {
+      moveX: slot.moveX,
+      block: slot.block,
+      action,
+      mash: false,
+    };
+    if (dashDir !== undefined) out.dashDir = dashDir;
+    if (slipStyle !== undefined) out.slipStyle = slipStyle;
+    return out;
   }
 
   private tick(): void {

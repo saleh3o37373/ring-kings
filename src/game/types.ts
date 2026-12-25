@@ -67,12 +67,17 @@ export interface KitDef {
   readonly accent: string;
 }
 
+export type SlipStyle = 'back' | 'duck' | 'side';
+
+export const SLIP_STYLES: readonly SlipStyle[] = ['back', 'duck', 'side'];
+
 export interface MoveSpec {
   readonly id: PunchMove;
   readonly startup: number;
   readonly active: number;
   readonly recovery: number;
   readonly reach: number;
+  readonly lunge: number;
   readonly dmg: number;
   readonly stam: number;
   readonly guardDmg: number;
@@ -103,9 +108,12 @@ export const SIM = {
   MAX_HP: 100,
   MAX_STAMINA: 100,
   BASE_MAX_GUARD: 100,
-  BASE_WALK_SPEED: 3.4,
-  BLOCK_WALK_MULT: 0.42,
-  ROCKED_WALK_MULT: 0.45,
+  BASE_WALK_SPEED: 4.8,
+  WALK_ACCEL: 42,
+  WALK_DECEL: 46,
+  WALK_TURN_ACCEL: 62,
+  BLOCK_WALK_MULT: 0.5,
+  ROCKED_WALK_MULT: 0.48,
   BLOCK_DAMAGE_REDUCTION: 0.78,
   ROCKED_GUARD_DRAIN_MULT: 1.25,
   LOW_GUARD_PIERCE_RATIO: 0.35,
@@ -113,19 +121,28 @@ export const SIM = {
   GUARD_BREAK_DURATION: 0.75,
   GUARD_REGEN_RATE: 18,
   GUARD_REGEN_DELAY: 0.35,
-  STAMINA_REGEN_IDLE: 24,
-  STAMINA_REGEN_BLOCK: 10,
-  STAMINA_REGEN_DELAY: 0.25,
-  SLIP_DURATION: 0.26,
-  SLIP_IFRAMES: 0.22,
-  SLIP_STAM: 9,
-  PERFECT_SLIP_STAM_REFUND: 18,
-  PERFECT_SLIP_COUNTER_WINDOW: 0.95,
-  PERFECT_SLIP_COUNTER_MULT: 1.6,
+  STAMINA_REGEN_IDLE: 26,
+  STAMINA_REGEN_BLOCK: 12,
+  STAMINA_REGEN_DELAY: 0.22,
+  SLIP_DURATION: 0.27,
+  SLIP_IFRAMES: 0.24,
+  SLIP_STAM: 7,
+  SLIP_SPEED_BACK: 4.2,
+  SLIP_SPEED_SIDE: 2.8,
+  SLIP_SPEED_DUCK: 0.5,
+  PERFECT_SLIP_STAM_REFUND: 22,
+  PERFECT_SLIP_COUNTER_WINDOW: 1.1,
+  PERFECT_SLIP_COUNTER_MULT: 1.65,
   WHIFF_COUNTER_MULT: 1.45,
-  DASH_DURATION: 0.18,
-  DASH_STAM: 8,
-  DASH_SPEED: 8.4,
+  DASH_DURATION: 0.15,
+  DASH_IFRAMES: 0.12,
+  DASH_CANCEL_RATIO: 0.67,
+  DASH_STAM: 7,
+  DASH_SPEED: 11.5,
+  INPUT_BUFFER_WINDOW: 0.14,
+  COMBO_LINK_WINDOW: 0.22,
+  CHAIN_STARTUP_MULT: 0.8,
+  MAX_CONSECUTIVE_JABS: 2,
   ROCKED_DURATION: 2.2,
   ROCKED_DAMAGE_WINDOW: 2.0,
   ROCKED_DAMAGE_THRESHOLD: 28,
@@ -144,8 +161,15 @@ export const SIM = {
   KD_RESUME_INVULN: 0.5,
   INTERRUPT_EXTRA_STUN: 0.14,
   HITSTOP_COUNTER: 0.085,
-  HITSTOP_SLIP: 0.03,
+  HITSTOP_SLIP: 0.045,
 } as const;
+
+export const COMBO_ROUTES: Record<PunchMove, readonly PunchMove[]> = {
+  jab: ['jab', 'cross', 'hook'],
+  cross: ['hook', 'uppercut'],
+  hook: ['uppercut'],
+  uppercut: [],
+};
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'technician',
@@ -279,15 +303,16 @@ export const KITS: Record<KitId, KitDef> = {
 export const MOVES: Record<PunchMove, MoveSpec> = {
   jab: {
     id: 'jab',
-    startup: 0.11,
-    active: 0.08,
-    recovery: 0.14,
+    startup: 0.075,
+    active: 0.065,
+    recovery: 0.1,
     reach: 1.75,
+    lunge: 2.6,
     dmg: 7,
     stam: 6,
     guardDmg: 8,
     guardDmgMult: 1,
-    pushback: 0.36,
+    pushback: 0.24,
     rockBuild: 6,
     hitstun: 0.19,
     blockstun: 0.09,
@@ -299,15 +324,16 @@ export const MOVES: Record<PunchMove, MoveSpec> = {
   },
   cross: {
     id: 'cross',
-    startup: 0.18,
-    active: 0.09,
-    recovery: 0.22,
+    startup: 0.125,
+    active: 0.075,
+    recovery: 0.15,
     reach: 1.92,
+    lunge: 3.6,
     dmg: 13,
     stam: 11,
     guardDmg: 14,
     guardDmgMult: 1,
-    pushback: 0.96,
+    pushback: 0.56,
     rockBuild: 14,
     hitstun: 0.27,
     blockstun: 0.14,
@@ -319,15 +345,16 @@ export const MOVES: Record<PunchMove, MoveSpec> = {
   },
   hook: {
     id: 'hook',
-    startup: 0.23,
-    active: 0.1,
-    recovery: 0.28,
+    startup: 0.155,
+    active: 0.085,
+    recovery: 0.17,
     reach: 1.68,
+    lunge: 2.8,
     dmg: 17,
     stam: 15,
     guardDmg: 20,
     guardDmgMult: 1,
-    pushback: 0.62,
+    pushback: 0.48,
     rockBuild: 28,
     hitstun: 0.34,
     blockstun: 0.17,
@@ -339,15 +366,16 @@ export const MOVES: Record<PunchMove, MoveSpec> = {
   },
   uppercut: {
     id: 'uppercut',
-    startup: 0.26,
-    active: 0.11,
-    recovery: 0.34,
+    startup: 0.175,
+    active: 0.085,
+    recovery: 0.2,
     reach: 1.56,
+    lunge: 2.4,
     dmg: 21,
     stam: 18,
     guardDmg: 24,
     guardDmgMult: 2.2,
-    pushback: 0.56,
+    pushback: 0.72,
     rockBuild: 24,
     hitstun: 0.4,
     blockstun: 0.2,
@@ -370,6 +398,7 @@ export interface FighterInput {
   block: boolean;
   action: ActiveMove | null;
   dashDir?: -1 | 1;
+  slipStyle?: SlipStyle;
   mash: boolean;
 }
 
@@ -406,10 +435,21 @@ export interface FighterState {
   action: FighterAction;
   actionTimer: number;
   actionDuration: number;
+  actionStartup: number;
   actionId: number;
   actionResolved: boolean;
+  actionHitLanded: boolean;
   dashDir: -1 | 1;
+  slipDir: -1 | 0 | 1;
+  slipStyle: SlipStyle;
   slipIFrames: number;
+  dashIFrames: number;
+  canCounterCancel: boolean;
+  consecutiveJabs: number;
+  bufferedAction: ActiveMove | null;
+  bufferedDashDir: -1 | 1 | undefined;
+  bufferedSlipStyle: SlipStyle | undefined;
+  bufferTimer: number;
   counterWindowTimer: number;
   counterWindowMult: number;
   rockedTimer: number;
@@ -476,8 +516,8 @@ export type CombatEvent =
   | { type: 'round_start'; round: number }
   | { type: 'round_end'; round: number; score: [number, number] }
   | { type: 'punch_throw'; side: Side; move: PunchMove }
-  | { type: 'slip'; side: Side }
-  | { type: 'dash'; side: Side; dir: -1 | 1 }
+  | { type: 'slip'; side: Side; style: SlipStyle; dir: -1 | 0 | 1 }
+  | { type: 'dash'; side: Side; dir: -1 | 1; evasive: boolean }
   | {
       type: 'hit';
       attacker: Side;
@@ -569,6 +609,8 @@ export interface FighterSnapshot {
   actionDuration: number;
   punchPhase: PunchPhase | null;
   dashDir: -1 | 1;
+  slipDir: -1 | 0 | 1;
+  slipStyle: SlipStyle;
   counterWindowTimer: number;
   rockedTimer: number;
   rockMeter: number;
@@ -598,6 +640,7 @@ export interface MatchSnapshot {
 const ARCHETYPE_SET: ReadonlySet<string> = new Set(ARCHETYPE_IDS);
 const KIT_SET: ReadonlySet<string> = new Set(KIT_IDS);
 const PUNCH_SET: ReadonlySet<string> = new Set(PUNCH_MOVES);
+const SLIP_STYLE_SET: ReadonlySet<string> = new Set(SLIP_STYLES);
 
 export function isArchetypeId(value: unknown): value is ArchetypeId {
   return typeof value === 'string' && ARCHETYPE_SET.has(value);
@@ -609,6 +652,10 @@ export function isKitId(value: unknown): value is KitId {
 
 export function isPunchMove(value: unknown): value is PunchMove {
   return typeof value === 'string' && PUNCH_SET.has(value);
+}
+
+export function isSlipStyle(value: unknown): value is SlipStyle {
+  return typeof value === 'string' && SLIP_STYLE_SET.has(value);
 }
 
 export function isActiveMove(value: unknown): value is ActiveMove {

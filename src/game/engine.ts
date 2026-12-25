@@ -1,8 +1,10 @@
 import {
   ARCHETYPES,
+  COMBO_ROUTES,
   MOVES,
   SIM,
   isPunchMove,
+  type ActiveMove,
   type AiDifficulty,
   type CombatEvent,
   type FighterConfig,
@@ -16,11 +18,18 @@ import {
   type PunchPhase,
   type RoundScore,
   type Side,
+  type SlipStyle,
   type StepResult,
 } from './types';
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
+}
+
+function moveTowards(current: number, target: number, maxDelta: number): number {
+  if (current < target) return Math.min(target, current + maxDelta);
+  if (current > target) return Math.max(target, current - maxDelta);
+  return target;
 }
 
 function r2(v: number): number {
@@ -52,9 +61,67 @@ export function getPunchDuration(move: PunchMove): number {
 export function getPunchPhase(fighter: FighterState): PunchPhase | null {
   if (!isPunchMove(fighter.action)) return null;
   const spec = MOVES[fighter.action];
-  if (fighter.actionTimer < spec.startup) return 'startup';
-  if (fighter.actionTimer < spec.startup + spec.active) return 'active';
+  const startup = fighter.actionStartup > 0 ? fighter.actionStartup : spec.startup;
+  if (fighter.actionTimer < startup) return 'startup';
+  if (fighter.actionTimer < startup + spec.active) return 'active';
   return 'recovery';
+}
+
+function isValidComboFollow(
+  prev: PunchMove,
+  next: PunchMove,
+  consecutiveJabs: number,
+): boolean {
+  if (!COMBO_ROUTES[prev].includes(next)) return false;
+  if (prev === 'jab' && next === 'jab' && consecutiveJabs >= SIM.MAX_CONSECUTIVE_JABS) {
+    return false;
+  }
+  return true;
+}
+
+export function canCancelAction(fighter: FighterState, next: ActiveMove): boolean {
+  const cur = fighter.action;
+  if (cur === 'idle' || cur === 'block') return true;
+  if (cur === 'hitstun' || cur === 'guard_break' || cur === 'down') return false;
+
+  if (cur === 'slip') {
+    return fighter.canCounterCancel && next !== 'slip';
+  }
+
+  if (cur === 'dash') {
+    if (next === 'dash') return false;
+    return fighter.actionDuration > 0 && fighter.actionTimer >= fighter.actionDuration * SIM.DASH_CANCEL_RATIO;
+  }
+
+  const phase = getPunchPhase(fighter);
+  if (next === 'slip' || next === 'dash') {
+    return phase === 'recovery';
+  }
+  if (phase === 'recovery' || (phase === 'active' && fighter.actionHitLanded)) {
+    return isValidComboFollow(cur, next, fighter.consecutiveJabs);
+  }
+  return false;
+}
+
+function clearBuffer(f: FighterState): void {
+  f.bufferedAction = null;
+  f.bufferedDashDir = undefined;
+  f.bufferedSlipStyle = undefined;
+  f.bufferTimer = 0;
+}
+
+function resolveSlipChoice(
+  f: FighterState,
+  moveX: number,
+  explicit?: SlipStyle,
+): { style: SlipStyle; dir: -1 | 0 | 1 } {
+  if (explicit === 'back') return { style: 'back', dir: -1 };
+  if (explicit === 'duck') return { style: 'duck', dir: 0 };
+  if (explicit === 'side') return { style: 'side', dir: 1 };
+  const relMove = moveX * f.facing;
+  if (relMove < -0.15) return { style: 'back', dir: -1 };
+  if (relMove > 0.15) return { style: 'side', dir: 1 };
+  return { style: 'duck', dir: 0 };
 }
 
 export function getMoveProgress(fighter: FighterState): number {
@@ -114,10 +181,21 @@ function createFighter(side: Side, config: FighterConfig): FighterState {
     action: 'idle',
     actionTimer: 0,
     actionDuration: 0,
+    actionStartup: 0,
     actionId: 0,
     actionResolved: false,
+    actionHitLanded: false,
     dashDir: facing,
+    slipDir: 0,
+    slipStyle: 'duck',
     slipIFrames: 0,
+    dashIFrames: 0,
+    canCounterCancel: false,
+    consecutiveJabs: 0,
+    bufferedAction: null,
+    bufferedDashDir: undefined,
+    bufferedSlipStyle: undefined,
+    bufferTimer: 0,
     counterWindowTimer: 0,
     counterWindowMult: 1,
     rockedTimer: 0,
@@ -255,26 +333,39 @@ function resetFighterToIdle(f: FighterState, x: number): void {
   f.action = 'idle';
   f.actionTimer = 0;
   f.actionDuration = 0;
+  f.actionStartup = 0;
   f.actionResolved = false;
+  f.actionHitLanded = false;
+  f.slipDir = 0;
+  f.slipStyle = 'duck';
   f.slipIFrames = 0;
+  f.dashIFrames = 0;
+  f.canCounterCancel = false;
+  f.consecutiveJabs = 0;
   f.counterWindowTimer = 0;
   f.counterWindowMult = 1;
   f.comboCount = 0;
   f.comboTimer = 0;
+  clearBuffer(f);
 }
 
 function tryStartAction(
   match: MatchState,
   f: FighterState,
-  input: FighterInput,
+  requested: ActiveMove,
+  rawMoveX: number,
+  dashDirInput: -1 | 1 | undefined,
+  slipStyleInput: SlipStyle | undefined,
   events: CombatEvent[],
-): void {
-  if (!input.action) return;
-  if (f.action !== 'idle' && f.action !== 'block') return;
+): boolean {
+  if (!canCancelAction(f, requested)) return false;
 
-  if (input.action === 'slip') {
-    if (f.stamina < SIM.SLIP_STAM) return;
-    const arch = ARCHETYPES[f.archetype];
+  const moveX = Number.isFinite(rawMoveX) ? clamp(rawMoveX, -1, 1) : 0;
+  const arch = ARCHETYPES[f.archetype];
+
+  if (requested === 'slip') {
+    if (f.stamina < SIM.SLIP_STAM) return false;
+    const { style, dir } = resolveSlipChoice(f, moveX, slipStyleInput);
     const iFrames = SIM.SLIP_IFRAMES * arch.slipWindowMult;
     const duration = SIM.SLIP_DURATION + (iFrames - SIM.SLIP_IFRAMES);
     f.stamina = r2(f.stamina - SIM.SLIP_STAM);
@@ -282,53 +373,108 @@ function tryStartAction(
     f.action = 'slip';
     f.actionTimer = 0;
     f.actionDuration = duration;
+    f.actionStartup = 0;
     f.actionId = match.nextActionId++;
     f.actionResolved = false;
+    f.actionHitLanded = false;
+    f.slipDir = dir;
+    f.slipStyle = style;
     f.slipIFrames = iFrames;
-    f.vx = -f.facing * 2.2 * arch.speedMult;
-    events.push({ type: 'slip', side: f.side });
-    return;
+    f.dashIFrames = 0;
+    f.canCounterCancel = false;
+    f.consecutiveJabs = 0;
+    const slipSpeed =
+      style === 'back'
+        ? -f.facing * SIM.SLIP_SPEED_BACK
+        : style === 'side'
+          ? f.facing * SIM.SLIP_SPEED_SIDE
+          : f.facing * SIM.SLIP_SPEED_DUCK;
+    f.vx = slipSpeed * arch.speedMult;
+    events.push({ type: 'slip', side: f.side, style, dir });
+    return true;
   }
 
-  if (input.action === 'dash') {
-    if (f.stamina < SIM.DASH_STAM) return;
-    const arch = ARCHETYPES[f.archetype];
+  if (requested === 'dash') {
+    if (f.stamina < SIM.DASH_STAM) return false;
     const dir: -1 | 1 =
-      input.dashDir === 1 || input.dashDir === -1
-        ? input.dashDir
-        : input.moveX > 0.1
+      dashDirInput === 1 || dashDirInput === -1
+        ? dashDirInput
+        : moveX > 0.1
           ? 1
-          : input.moveX < -0.1
+          : moveX < -0.1
             ? -1
             : f.facing === 1
               ? -1
               : 1;
+    const evasive = dir === -f.facing;
     f.stamina = r2(f.stamina - SIM.DASH_STAM);
     f.staminaRegenDelay = SIM.STAMINA_REGEN_DELAY;
     f.action = 'dash';
     f.actionTimer = 0;
     f.actionDuration = SIM.DASH_DURATION;
+    f.actionStartup = 0;
     f.actionId = match.nextActionId++;
     f.actionResolved = false;
+    f.actionHitLanded = false;
+    f.slipDir = 0;
+    f.slipStyle = 'duck';
+    f.slipIFrames = 0;
+    f.dashIFrames = evasive ? SIM.DASH_IFRAMES : 0;
+    f.canCounterCancel = false;
+    f.lastPunch = null;
+    f.lastPunchAge = 99;
+    f.consecutiveJabs = 0;
     f.dashDir = dir;
     f.vx = dir * SIM.DASH_SPEED * arch.speedMult;
-    events.push({ type: 'dash', side: f.side, dir });
-    return;
+    events.push({ type: 'dash', side: f.side, dir, evasive });
+    return true;
   }
 
-  const move = input.action;
-  const spec = MOVES[move];
-  if (f.stamina < spec.stam) return;
+  const spec = MOVES[requested];
+  if (f.stamina < spec.stam) return false;
+
+  const prevPunch: PunchMove | null = isPunchMove(f.action)
+    ? f.action
+    : f.lastPunch !== null && f.lastPunchAge <= SIM.COMBO_LINK_WINDOW
+      ? f.lastPunch
+      : null;
+  const isChained =
+    f.canCounterCancel ||
+    (prevPunch !== null &&
+      isValidComboFollow(prevPunch, requested, f.consecutiveJabs));
+  const startupMult = isChained ? SIM.CHAIN_STARTUP_MULT : 1;
+
+  if (isPunchMove(f.action)) {
+    f.lastPunch = f.action;
+    f.lastPunchAge = 0;
+  }
+
+  f.consecutiveJabs =
+    requested === 'jab'
+      ? prevPunch === 'jab'
+        ? f.consecutiveJabs + 1
+        : 1
+      : 0;
+
+  const startup = spec.startup * startupMult;
   f.stamina = r2(f.stamina - spec.stam);
   f.staminaRegenDelay = SIM.STAMINA_REGEN_DELAY;
-  f.action = move;
+  f.action = requested;
   f.actionTimer = 0;
-  f.actionDuration = getPunchDuration(move);
+  f.actionStartup = startup;
+  f.actionDuration = startup + spec.active + spec.recovery;
   f.actionId = match.nextActionId++;
   f.actionResolved = false;
-  f.vx = f.facing * (move === 'jab' ? 1.1 : move === 'cross' ? 1.4 : 0.8);
+  f.actionHitLanded = false;
+  f.slipDir = 0;
+  f.slipStyle = 'duck';
+  f.slipIFrames = 0;
+  f.dashIFrames = 0;
+  f.canCounterCancel = false;
+  f.vx = f.facing * spec.lunge;
   f.stats.thrown += 1;
-  events.push({ type: 'punch_throw', side: f.side, move });
+  events.push({ type: 'punch_throw', side: f.side, move: requested });
+  return true;
 }
 
 function advanceFighter(
@@ -362,8 +508,15 @@ function advanceFighter(
     f.comboTimer = Math.max(0, f.comboTimer - dt);
     if (f.comboTimer === 0) f.comboCount = 0;
   }
+  const moveX = Number.isFinite(input.moveX) ? clamp(input.moveX, -1, 1) : 0;
+
+  if (f.bufferTimer > 0) {
+    f.bufferTimer = Math.max(0, f.bufferTimer - dt);
+    if (f.bufferTimer === 0) clearBuffer(f);
+  }
   if (f.lastPunch !== null && !isPunchMove(f.action)) {
     f.lastPunchAge += dt;
+    if (f.lastPunchAge > SIM.COMBO_LINK_WINDOW) f.consecutiveJabs = 0;
   }
 
   // Prune 2s recent damage history deterministically
@@ -386,17 +539,25 @@ function advanceFighter(
     f.actionTimer += dt;
     if (f.action === 'slip') {
       f.slipIFrames = Math.max(0, f.slipIFrames - dt);
-      f.vx *= 0.88;
+      f.vx *= 0.85;
     } else if (f.action === 'dash') {
+      f.dashIFrames = Math.max(0, f.dashIFrames - dt);
       const archSpeed = SIM.DASH_SPEED * arch.speedMult;
-      f.vx = f.dashDir * archSpeed;
+      const p = f.actionDuration > 0 ? f.actionTimer / f.actionDuration : 1;
+      const speedCurve =
+        p <= SIM.DASH_CANCEL_RATIO
+          ? 1
+          : 1 - ((p - SIM.DASH_CANCEL_RATIO) / (1 - SIM.DASH_CANCEL_RATIO)) * 0.72;
+      f.vx = f.dashDir * archSpeed * speedCurve;
     } else if (f.action === 'hitstun' || f.action === 'guard_break') {
       f.vx *= 0.86;
-    } else {
-      f.vx *= 0.84;
+    } else if (isPunchMove(f.action)) {
+      const phase = getPunchPhase(f);
+      f.vx *= phase === 'recovery' ? 0.78 : 0.9;
     }
 
     if (f.actionTimer >= f.actionDuration) {
+      const wasDash = f.action === 'dash';
       if (isPunchMove(f.action)) {
         f.lastPunch = f.action;
         f.lastPunchAge = 0;
@@ -404,25 +565,76 @@ function advanceFighter(
       f.action = 'idle';
       f.actionTimer = 0;
       f.actionDuration = 0;
+      f.actionStartup = 0;
       f.actionResolved = false;
+      f.actionHitLanded = false;
+      f.slipDir = 0;
+      f.slipStyle = 'duck';
       f.slipIFrames = 0;
-      f.vx = 0;
+      f.dashIFrames = 0;
+      f.canCounterCancel = false;
+      const maxWalk = SIM.BASE_WALK_SPEED * arch.speedMult;
+      f.vx =
+        Math.abs(moveX) < 0.05
+          ? 0
+          : clamp(f.vx * (wasDash ? 0.45 : 0.35), -maxWalk, maxWalk);
     }
   }
 
-  // Accept voluntary actions only when neutral or guarding
-  if (f.action === 'idle' || f.action === 'block') {
-    tryStartAction(match, f, input, events);
+  // Fresh action or 140ms buffered action (supports idle/block + all cancel windows)
+  if (input.action) {
+    if (canCancelAction(f, input.action)) {
+      if (
+        tryStartAction(
+          match,
+          f,
+          input.action,
+          moveX,
+          input.dashDir,
+          input.slipStyle,
+          events,
+        )
+      ) {
+        clearBuffer(f);
+      }
+    } else if (f.action !== 'down') {
+      f.bufferedAction = input.action;
+      f.bufferedDashDir = input.dashDir;
+      f.bufferedSlipStyle = input.slipStyle;
+      f.bufferTimer = SIM.INPUT_BUFFER_WINDOW;
+    }
+  } else if (f.bufferedAction && canCancelAction(f, f.bufferedAction)) {
+    if (
+      tryStartAction(
+        match,
+        f,
+        f.bufferedAction,
+        moveX,
+        f.bufferedDashDir,
+        f.bufferedSlipStyle,
+        events,
+      )
+    ) {
+      clearBuffer(f);
+    }
   }
 
-  // Continuous movement and blocking if still in idle/block
+  // Crisp footwork acceleration/deceleration curve when neutral or guarding
   if (f.action === 'idle' || f.action === 'block') {
-    const moveX = Number.isFinite(input.moveX) ? clamp(input.moveX, -1, 1) : 0;
     const canBlock = input.block && f.guard > 0;
     f.action = canBlock ? 'block' : 'idle';
     const rockFactor = f.rockedTimer > 0 ? SIM.ROCKED_WALK_MULT : 1;
     const blockFactor = canBlock ? SIM.BLOCK_WALK_MULT : 1;
-    f.vx = moveX * SIM.BASE_WALK_SPEED * arch.speedMult * rockFactor * blockFactor;
+    const targetVx =
+      moveX * SIM.BASE_WALK_SPEED * arch.speedMult * rockFactor * blockFactor;
+    const accel =
+      Math.abs(targetVx) < 0.01
+        ? SIM.WALK_DECEL
+        : f.vx !== 0 && Math.sign(targetVx) !== Math.sign(f.vx)
+          ? SIM.WALK_TURN_ACCEL
+          : SIM.WALK_ACCEL;
+    f.vx = moveTowards(f.vx, targetVx, accel * dt);
+    if (Math.abs(f.vx) < 0.02 && Math.abs(targetVx) < 0.01) f.vx = 0;
   }
 
   // Integrate horizontal position
@@ -464,6 +676,7 @@ interface PreSnapshot {
   punchPhase: PunchPhase | null;
   actionResolved: boolean;
   slipIFrames: number;
+  dashIFrames: number;
   guard: number;
   maxGuard: number;
   rockedTimer: number;
@@ -479,6 +692,7 @@ function capturePre(f: FighterState): PreSnapshot {
     punchPhase: getPunchPhase(f),
     actionResolved: f.actionResolved,
     slipIFrames: f.slipIFrames,
+    dashIFrames: f.dashIFrames,
     guard: f.guard,
     maxGuard: f.maxGuard,
     rockedTimer: f.rockedTimer,
@@ -527,6 +741,9 @@ function evaluateAttack(
 
   if (defPre.action === 'slip' && defPre.slipIFrames > 0) {
     return { kind: 'perfect_slip', move };
+  }
+  if (defPre.action === 'dash' && defPre.dashIFrames > 0) {
+    return null;
   }
 
   const atkArch = ARCHETYPES[attacker.archetype];
@@ -626,19 +843,36 @@ function triggerKnockdown(
   def.action = 'down';
   def.actionTimer = 0;
   def.actionDuration = 0;
+  def.actionStartup = 0;
+  def.actionHitLanded = false;
   def.vx = 0;
   def.rockedTimer = 0;
   def.rockMeter = 0;
   def.recentDamage = [];
+  def.slipDir = 0;
+  def.slipStyle = 'duck';
   def.slipIFrames = 0;
+  def.dashIFrames = 0;
+  def.canCounterCancel = false;
+  def.consecutiveJabs = 0;
   def.counterWindowTimer = 0;
   def.counterWindowMult = 1;
   def.flashTimer = 0.4;
+  clearBuffer(def);
 
   atk.action = 'idle';
   atk.actionTimer = 0;
   atk.actionDuration = 0;
+  atk.actionStartup = 0;
+  atk.actionHitLanded = false;
+  atk.slipDir = 0;
+  atk.slipStyle = 'duck';
+  atk.slipIFrames = 0;
+  atk.dashIFrames = 0;
+  atk.canCounterCancel = false;
+  atk.consecutiveJabs = 0;
   atk.vx = 0;
+  clearBuffer(atk);
 
   events.push({
     type: 'knockdown',
@@ -711,6 +945,7 @@ function applyOutcome(
     defender.stamina = newStam;
     defender.counterWindowTimer = SIM.PERFECT_SLIP_COUNTER_WINDOW;
     defender.counterWindowMult = SIM.PERFECT_SLIP_COUNTER_MULT;
+    defender.canCounterCancel = true;
     defender.flashTimer = 0.25;
     defender.stats.perfectSlips += 1;
     match.hitstopTimer = Math.max(match.hitstopTimer, SIM.HITSTOP_SLIP);
@@ -726,6 +961,7 @@ function applyOutcome(
   }
 
   if (outcome.kind === 'block') {
+    attacker.actionHitLanded = true;
     defender.guard = Math.max(0, r2(defender.guard - outcome.guardDamage));
     defender.guardRegenDelay = SIM.GUARD_REGEN_DELAY;
     // Regular blocked chip never drops HP below 1
@@ -757,6 +993,17 @@ function applyOutcome(
       defender.action = 'guard_break';
       defender.actionTimer = 0;
       defender.actionDuration = SIM.GUARD_BREAK_DURATION;
+      defender.actionStartup = 0;
+      defender.actionHitLanded = false;
+      defender.slipDir = 0;
+      defender.slipStyle = 'duck';
+      defender.slipIFrames = 0;
+      defender.dashIFrames = 0;
+      defender.canCounterCancel = false;
+      defender.lastPunch = null;
+      defender.lastPunchAge = 99;
+      defender.consecutiveJabs = 0;
+      clearBuffer(defender);
       defender.flashTimer = 0.3;
       attacker.stats.guardBreaks += 1;
       events.push({
@@ -770,6 +1017,7 @@ function applyOutcome(
   }
 
   // Clean hit (or guard-piercing uppercut)
+  attacker.actionHitLanded = true;
   if (outcome.usedCounterWindow) {
     attacker.counterWindowTimer = 0;
     attacker.counterWindowMult = 1;
@@ -856,6 +1104,17 @@ function applyOutcome(
   }
 
   // Apply stun / guard-pierce stagger
+  defender.actionStartup = 0;
+  defender.actionHitLanded = false;
+  defender.slipDir = 0;
+  defender.slipStyle = 'duck';
+  defender.slipIFrames = 0;
+  defender.dashIFrames = 0;
+  defender.canCounterCancel = false;
+  defender.lastPunch = null;
+  defender.lastPunchAge = 99;
+  defender.consecutiveJabs = 0;
+  clearBuffer(defender);
   if (outcome.piercedGuard) {
     defender.action = 'guard_break';
     defender.actionTimer = 0;
@@ -866,7 +1125,6 @@ function applyOutcome(
     defender.actionTimer = 0;
     defender.actionDuration = spec.hitstun + extraStun;
     defender.actionResolved = true;
-    defender.slipIFrames = 0;
   }
 
   // Build rock meter & check 28+ dmg in 2s threshold
@@ -1193,47 +1451,55 @@ interface AiProfile {
   readonly guardCrushPerTick: number;
   readonly mashPerTick: number;
   readonly dashPerTick: number;
+  readonly cancelComboPerTick: number;
+  readonly cancelSlipPerTick: number;
 }
 
 const AI_PROFILES: Record<AiDifficulty, AiProfile> = {
   rookie: {
-    preferredRange: 1.72,
-    blockPerTick: 0.025,
+    preferredRange: 1.78,
+    blockPerTick: 0.02,
     slipHookPerTick: 0.01,
-    slipGeneralPerTick: 0.004,
-    attackPerTick: 0.022,
-    comboFollowPerTick: 0.08,
-    punishPerTick: 0.08,
-    finishRockedPerTick: 0.06,
-    guardCrushPerTick: 0.015,
-    mashPerTick: 0.05,
-    dashPerTick: 0.004,
+    slipGeneralPerTick: 0.003,
+    attackPerTick: 0.014,
+    comboFollowPerTick: 0.04,
+    punishPerTick: 0.05,
+    finishRockedPerTick: 0.04,
+    guardCrushPerTick: 0.01,
+    mashPerTick: 0.048,
+    dashPerTick: 0.003,
+    cancelComboPerTick: 0.0,
+    cancelSlipPerTick: 0.0,
   },
   contender: {
-    preferredRange: 1.66,
-    blockPerTick: 0.065,
-    slipHookPerTick: 0.07,
-    slipGeneralPerTick: 0.018,
-    attackPerTick: 0.04,
-    comboFollowPerTick: 0.22,
-    punishPerTick: 0.24,
-    finishRockedPerTick: 0.15,
-    guardCrushPerTick: 0.05,
-    mashPerTick: 0.072,
-    dashPerTick: 0.01,
+    preferredRange: 1.70,
+    blockPerTick: 0.055,
+    slipHookPerTick: 0.06,
+    slipGeneralPerTick: 0.014,
+    attackPerTick: 0.022,
+    comboFollowPerTick: 0.10,
+    punishPerTick: 0.14,
+    finishRockedPerTick: 0.09,
+    guardCrushPerTick: 0.03,
+    mashPerTick: 0.07,
+    dashPerTick: 0.008,
+    cancelComboPerTick: 0.035,
+    cancelSlipPerTick: 0.03,
   },
   champion: {
-    preferredRange: 1.6,
-    blockPerTick: 0.12,
-    slipHookPerTick: 0.27,
-    slipGeneralPerTick: 0.045,
-    attackPerTick: 0.06,
-    comboFollowPerTick: 0.38,
-    punishPerTick: 0.45,
-    finishRockedPerTick: 0.28,
-    guardCrushPerTick: 0.11,
-    mashPerTick: 0.092,
-    dashPerTick: 0.016,
+    preferredRange: 1.62,
+    blockPerTick: 0.11,
+    slipHookPerTick: 0.22,
+    slipGeneralPerTick: 0.04,
+    attackPerTick: 0.034,
+    comboFollowPerTick: 0.20,
+    punishPerTick: 0.28,
+    finishRockedPerTick: 0.18,
+    guardCrushPerTick: 0.07,
+    mashPerTick: 0.09,
+    dashPerTick: 0.014,
+    cancelComboPerTick: 0.09,
+    cancelSlipPerTick: 0.14,
   },
 };
 
@@ -1293,9 +1559,6 @@ export function computeAiInput(
 
   const self = match.fighters[side];
   const opp = match.fighters[otherSide(side)];
-  if (self.action !== 'idle' && self.action !== 'block') {
-    return createNeutralInput();
-  }
 
   const toward: -1 | 1 = self.facing;
   const away: -1 | 1 = self.facing === 1 ? -1 : 1;
@@ -1304,24 +1567,87 @@ export function computeAiInput(
   const oppPunch = isPunchMove(opp.action) ? opp.action : null;
   const oppPhase = getPunchPhase(opp);
 
-  // 1. React to incoming punches (slip telegraphed hooks on Champion, block flurries)
+  // 0a. Instant counter-cancel after Perfect Slip
+  if (self.action === 'slip' && self.canCounterCancel) {
+    if (dist <= MOVES.cross.reach && rng() < profile.punishPerTick) {
+      const move = pickRangePunch(self, dist, rng, true);
+      if (move) return { moveX: 0, block: false, action: move, mash: false };
+    }
+    return createNeutralInput();
+  }
+
+  // 0b. Combo-cancel / recovery slip-cancel (Contender & Champion)
+  if (isPunchMove(self.action)) {
+    const selfPhase = getPunchPhase(self);
+    if (
+      selfPhase === 'recovery' &&
+      oppPunch &&
+      (oppPhase === 'startup' || oppPhase === 'active') &&
+      dist <= MOVES[oppPunch].reach + 0.3 &&
+      self.stamina >= SIM.SLIP_STAM &&
+      rng() < profile.cancelSlipPerTick
+    ) {
+      const slipStyle: SlipStyle = oppPunch === 'uppercut' ? 'back' : 'duck';
+      return {
+        moveX: slipStyle === 'back' ? away : 0,
+        block: false,
+        action: 'slip',
+        slipStyle,
+        mash: false,
+      };
+    }
+    if (
+      (selfPhase === 'recovery' || (selfPhase === 'active' && self.actionHitLanded)) &&
+      !lowStam &&
+      rng() < profile.cancelComboPerTick
+    ) {
+      const candidates = COMBO_ROUTES[self.action].filter(
+        (m) =>
+          isValidComboFollow(self.action as PunchMove, m, self.consecutiveJabs) &&
+          dist <= MOVES[m].reach + 0.12 &&
+          self.stamina >= MOVES[m].stam,
+      );
+      if (candidates.length > 0) {
+        const pick = candidates[Math.floor(rng() * candidates.length)]!;
+        return { moveX: 0, block: false, action: pick, mash: false };
+      }
+    }
+    return createNeutralInput();
+  }
+
+  if (self.action !== 'idle' && self.action !== 'block') {
+    return createNeutralInput();
+  }
+
+  // 1. React to incoming punches (directional slip on heavy strikes, block flurries)
   if (oppPunch && (oppPhase === 'startup' || oppPhase === 'active')) {
-    const threatRange = MOVES[oppPunch].reach + 0.22;
+    const threatRange = MOVES[oppPunch].reach + 0.35;
     if (dist <= threatRange) {
       const progress = getMoveProgress(opp);
       const isTelegraphedHeavy = oppPunch === 'hook' || oppPunch === 'uppercut';
 
       if (
         oppPhase === 'startup' &&
-        progress >= 0.35 &&
-        progress <= 0.8 &&
+        progress >= 0.3 &&
+        progress <= 0.85 &&
         self.stamina >= SIM.SLIP_STAM
       ) {
         const slipChance = isTelegraphedHeavy
           ? profile.slipHookPerTick
           : profile.slipGeneralPerTick;
         if (rng() < slipChance) {
-          return { moveX: 0, block: false, action: 'slip', mash: false };
+          const slipStyle: SlipStyle =
+            oppPunch === 'uppercut'
+              ? rng() < 0.65
+                ? 'back'
+                : 'side'
+              : oppPunch === 'hook'
+                ? rng() < 0.6
+                  ? 'duck'
+                  : 'back'
+                : 'side';
+          const slipMove = slipStyle === 'back' ? away : slipStyle === 'side' ? toward : 0;
+          return { moveX: slipMove, block: false, action: 'slip', slipStyle, mash: false };
         }
       }
 
@@ -1371,7 +1697,7 @@ export function computeAiInput(
     self.action === 'idle' &&
     self.lastPunch === 'jab' &&
     self.lastPunchAge >= 0 &&
-    self.lastPunchAge <= 0.32 &&
+    self.lastPunchAge <= SIM.COMBO_LINK_WINDOW &&
     !lowStam &&
     dist <= MOVES.cross.reach &&
     rng() < profile.comboFollowPerTick
@@ -1472,6 +1798,8 @@ function serializeFighter(f: FighterState): FighterSnapshot {
     actionDuration: r3(f.actionDuration),
     punchPhase: getPunchPhase(f),
     dashDir: f.dashDir,
+    slipDir: f.slipDir,
+    slipStyle: f.slipStyle,
     counterWindowTimer: r3(f.counterWindowTimer),
     rockedTimer: r3(f.rockedTimer),
     rockMeter: r2(f.rockMeter),

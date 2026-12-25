@@ -28,6 +28,12 @@
   const archTraitEl = document.getElementById('arch-trait');
   const archNameEl = document.getElementById('arch-name');
   const archDescEl = document.getElementById('arch-desc');
+  const statPowerValEl = document.getElementById('stat-power-val');
+  const statSpeedValEl = document.getElementById('stat-speed-val');
+  const statChinValEl = document.getElementById('stat-chin-val');
+  const kitNameEl = document.getElementById('kit-name');
+  const onlineHeroCardEl = document.getElementById('online-hero-card');
+  const inviteBannerEl = document.getElementById('invite-banner');
   const archTabEls = Array.from(document.querySelectorAll('.arch-tab[data-archetype]'));
   const kitOrbEls = Array.from(document.querySelectorAll('.kit-orb[data-kit]'));
   const diffPillEls = Array.from(document.querySelectorAll('.diff-pill[data-difficulty]'));
@@ -40,6 +46,20 @@
   const btnJoinRing = document.getElementById('btn-join-ring');
   const btnFightAi = document.getElementById('btn-fight-ai');
   const btnLocal2p = document.getElementById('btn-local-2p');
+  const btnControlsMenu = document.getElementById('btn-controls-menu');
+  const btnControlsHud = document.getElementById('btn-controls-hud');
+  const btnControlsClose = document.getElementById('btn-controls-close');
+  const controlsModalEl = document.getElementById('controls-modal');
+  const p1ComboEl = document.getElementById('p1-combo');
+  const p1ComboNumEl = document.getElementById('p1-combo-num');
+  const p2ComboEl = document.getElementById('p2-combo');
+  const p2ComboNumEl = document.getElementById('p2-combo-num');
+  const ctrlPillEls = new Map(
+    Array.from(document.querySelectorAll('#controls-p1 .ctrl-item[data-key]')).map((el) => [
+      el.getAttribute('data-key'),
+      el,
+    ])
+  );
 
   const lobbyStatusEl = document.getElementById('lobby-status');
   const lobbyCodeEl = document.getElementById('lobby-code');
@@ -108,24 +128,28 @@
 
   const ARCH_COPY = {
     technician: {
-      name: 'TECHNICIAN',
+      name: 'THE TECHNICIAN',
       trait: 'SLIP + COUNTER',
-      desc: 'Crisp jabs, tight guard & lethal counters.',
+      desc: 'Balanced precision and crisp combinations.',
+      stats: [86, 92, 88],
     },
     slugger: {
-      name: 'SLUGGER',
-      trait: 'KO POWER',
-      desc: 'Crushing hooks & devastating uppercut power.',
+      name: 'THE SLUGGER',
+      trait: '1.18× KO POWER',
+      desc: 'Devastating knockout power in both hands.',
+      stats: [99, 78, 90],
     },
     phantom: {
-      name: 'PHANTOM',
+      name: 'THE PHANTOM',
       trait: '+20% SLIP WINDOW',
-      desc: 'Lightning footwork & extended counter evasion.',
+      desc: 'Lightning footwork with extended evasion.',
+      stats: [80, 99, 82],
     },
     ironchin: {
       name: 'IRON CHIN',
       trait: '1.2× GUARD',
-      desc: 'Granite jaw built to walk down heavy hitters.',
+      desc: 'Fortress chin and reinforced high guard.',
+      stats: [88, 80, 99],
     },
   };
 
@@ -155,6 +179,8 @@
     const urlRoom = new URLSearchParams(window.location.search).get('room');
     if (urlRoom && /^[A-Za-z0-9]{4}$/.test(urlRoom.trim()) && joinCodeInput) {
       joinCodeInput.value = urlRoom.trim().toUpperCase();
+      if (onlineHeroCardEl) onlineHeroCardEl.classList.add('is-invited');
+      if (inviteBannerEl) inviteBannerEl.hidden = false;
     }
   } catch {
     // ignore URL errors
@@ -239,10 +265,17 @@
 
   const syncCustomizationUi = () => {
     const copy = ARCH_COPY[selectedArchetype] || ARCH_COPY.technician;
-    if (fighterCardEl) fighterCardEl.dataset.archetype = selectedArchetype;
+    if (fighterCardEl) {
+      fighterCardEl.dataset.archetype = selectedArchetype;
+      fighterCardEl.dataset.kit = selectedKit;
+    }
     if (archNameEl) archNameEl.textContent = copy.name;
     if (archTraitEl) archTraitEl.textContent = copy.trait;
     if (archDescEl) archDescEl.textContent = copy.desc;
+    if (statPowerValEl) statPowerValEl.textContent = String(copy.stats[0]);
+    if (statSpeedValEl) statSpeedValEl.textContent = String(copy.stats[1]);
+    if (statChinValEl) statChinValEl.textContent = String(copy.stats[2]);
+    if (kitNameEl) kitNameEl.textContent = selectedKit.toUpperCase();
 
     for (let i = 0; i < archTabEls.length; i += 1) {
       const btn = archTabEls[i];
@@ -349,7 +382,7 @@
   const showCallout = (text, tone = 'gold', dur = 1.15) => {
     if (!hudCalloutEl) return;
     hudCalloutEl.textContent = text;
-    hudCalloutEl.className = `hud-callout is-active is-${tone}`;
+    hudCalloutEl.className = `hud-callout is-visible callout--${tone}`;
     calloutTimer = dur;
   };
 
@@ -374,8 +407,10 @@
   let snapLerpT = 1;
   let resultShown = false;
 
-  // Delayed white HP trail values
-  const hpTrail = [100, 100];
+  // Delayed white HP trail values (normalized 0..1 with crisp hold-then-decay)
+  const hpTrail = [1, 1];
+  const hpTrailHold = [0, 0];
+  const lastComboShown = [0, 0];
   let lastCountSound = 0;
 
   // Online multiplayer room state
@@ -388,21 +423,62 @@
   let inputSeq = 0;
   let rttMs = 0;
 
-  // Player 1 & Player 2 input states
+  // Player 1 & Player 2 input states + 150ms buffered intent + double-tap dash
+  const INPUT_BUFFER_MS = 150;
+  const DOUBLE_TAP_MS = 230;
+  const MOUSE_CHAIN_MS = 520;
+
   const p1Keys = { left: false, right: false, block: false };
   const p2Keys = { left: false, right: false, block: false };
-  const p1Queue = [];
-  const p2Queue = [];
+  const p1Buf = { item: null };
+  const p2Buf = { item: null };
+  const lastTap = { left: 0, right: 0 };
+  const activeFlashUntil = new Map();
+  let shiftDownAt = 0;
+  let shiftUsedForClick = false;
+  let lastLmbAt = 0;
+  let lastOnlineSendMs = 0;
   let p1MashPending = false;
   let p2MashPending = false;
 
-  const queueAction = (side, action, dashDir) => {
-    AudioFX.unlock();
-    const q = side === 0 ? p1Queue : p2Queue;
-    if (q.length < 3) q.push({ action, dashDir });
-    if (playMode === 'online' && ws && ws.readyState === WebSocket.OPEN && side === 0) {
-      sendOnlineInput(action, dashDir, false);
+  const flashCtrlPill = (key, ms = 160) => {
+    activeFlashUntil.set(key, performance.now() + ms);
+  };
+
+  const syncCtrlPills = (nowMs) => {
+    for (const [k, el] of ctrlPillEls) {
+      const held =
+        (k === 'left' && p1Keys.left) ||
+        (k === 'right' && p1Keys.right) ||
+        (k === 'block' && p1Keys.block);
+      el.classList.toggle('is-active', held || (activeFlashUntil.get(k) || 0) > nowMs);
     }
+  };
+
+  const queueAction = (side, action, dashDir = undefined, slipStyle = undefined) => {
+    AudioFX.unlock();
+    const nowMs = performance.now();
+    const buf = side === 0 ? p1Buf : p2Buf;
+    buf.item = { action, dashDir, slipStyle, expiresAt: nowMs + INPUT_BUFFER_MS };
+    if (side === 0) flashCtrlPill(action, action === 'dash' ? 220 : 180);
+
+    if (playMode === 'online' && ws && ws.readyState === WebSocket.OPEN && side === 0) {
+      sendOnlineInput(action, dashDir, false, slipStyle);
+      buf.item = null;
+      lastOnlineSendMs = nowMs;
+    }
+  };
+
+  const triggerDirectionalSlip = (forcedStyle = null) => {
+    let style = forcedStyle;
+    if (!style) {
+      const f = renderSnap?.fighters?.[playMode === 'online' ? mySide : 0];
+      const facing = f ? f.facing : 1;
+      const moveX = (p1Keys.right ? 1 : 0) - (p1Keys.left ? 1 : 0);
+      const rel = moveX * facing;
+      style = rel < -0.1 ? 'back' : rel > 0.1 ? 'side' : 'duck';
+    }
+    queueAction(0, 'slip', undefined, style);
   };
 
   const triggerMash = (side) => {
@@ -421,8 +497,20 @@
 
   const buildLocalInput = (side) => {
     const k = side === 0 ? p1Keys : p2Keys;
-    const q = side === 0 ? p1Queue : p2Queue;
-    const next = q.length > 0 ? q.shift() : null;
+    const buf = side === 0 ? p1Buf : p2Buf;
+    const f = localMatch ? localMatch.fighters[side] : null;
+    const nowMs = performance.now();
+    let next = null;
+
+    if (buf.item && nowMs > buf.item.expiresAt) {
+      buf.item = null;
+    }
+    const canAct = !f || !buf.item || Engine.canCancelAction(f, buf.item.action);
+    if (buf.item && canAct) {
+      next = buf.item;
+      buf.item = null;
+    }
+
     const mash = side === 0 ? p1MashPending : p2MashPending;
     if (side === 0) p1MashPending = false;
     else p2MashPending = false;
@@ -431,11 +519,12 @@
       block: k.block,
       action: next ? next.action : null,
       dashDir: next ? next.dashDir : undefined,
+      slipStyle: next ? next.slipStyle : undefined,
       mash,
     };
   };
 
-  const sendOnlineInput = (action = null, dashDir = undefined, mash = false) => {
+  const sendOnlineInput = (action = null, dashDir = undefined, mash = false, slipStyle = undefined) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (!renderSnap || (renderSnap.phase !== 'fighting' && renderSnap.phase !== 'knockdown')) return;
     const cont = getContinuousInput(p1Keys);
@@ -449,6 +538,9 @@
     };
     if (action) payload.action = action;
     if (dashDir === 1 || dashDir === -1) payload.dashDir = dashDir;
+    if (slipStyle === 'back' || slipStyle === 'duck' || slipStyle === 'side') {
+      payload.slipStyle = slipStyle;
+    }
     try {
       ws.send(JSON.stringify(payload));
     } catch {
@@ -772,14 +864,20 @@
   const startFightUi = (mode, snap) => {
     playMode = mode;
     resultShown = false;
-    hpTrail[0] = 100;
-    hpTrail[1] = 100;
-    p1Queue.length = 0;
-    p2Queue.length = 0;
+    hpTrail[0] = 1;
+    hpTrail[1] = 1;
+    hpTrailHold[0] = 0;
+    hpTrailHold[1] = 0;
+    lastComboShown[0] = 0;
+    lastComboShown[1] = 0;
+    p1Buf.item = null;
+    p2Buf.item = null;
     p1MashPending = false;
     p2MashPending = false;
     lastCountSound = 0;
     excitement = 0.4;
+    if (p1ComboEl) p1ComboEl.hidden = true;
+    if (p2ComboEl) p2ComboEl.hidden = true;
 
     if (fightHudEl) fightHudEl.dataset.fightMode = mode;
     if (controlsP2El) controlsP2El.hidden = mode !== 'local';
@@ -1030,8 +1128,28 @@
     });
   }
 
-  // Keyboard controls (P1 + optional P2 in Local 2P)
+  // Controls & Combos Modal
+  const openControlsModal = () => {
+    if (controlsModalEl) controlsModalEl.hidden = false;
+  };
+  const closeControlsModal = () => {
+    if (controlsModalEl) controlsModalEl.hidden = true;
+  };
+  if (btnControlsMenu) btnControlsMenu.addEventListener('click', openControlsModal);
+  if (btnControlsHud) btnControlsHud.addEventListener('click', openControlsModal);
+  if (btnControlsClose) btnControlsClose.addEventListener('click', closeControlsModal);
+  if (controlsModalEl) {
+    controlsModalEl.addEventListener('click', (ev) => {
+      if (ev.target === controlsModalEl) closeControlsModal();
+    });
+  }
+
+  // Keyboard controls (P1 + optional P2 in Local 2P + Double-Tap Dash + Directional Slip)
   window.addEventListener('keydown', (ev) => {
+    if (ev.code === 'Escape' && controlsModalEl && !controlsModalEl.hidden) {
+      closeControlsModal();
+      return;
+    }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') {
       if (ev.code === 'Enter' && document.activeElement === joinCodeInput && btnJoinRing) {
         btnJoinRing.click();
@@ -1042,24 +1160,50 @@
 
     const isKd = renderSnap && renderSnap.phase === 'knockdown';
     const isLocal = playMode === 'local';
+    const nowMs = performance.now();
 
-    // P1 movement & defense
+    // P1 movement, double-tap quick-dash & directional defense
     if (ev.code === 'KeyA' || (!isLocal && ev.code === 'ArrowLeft')) {
+      if (!ev.repeat && !p1Keys.left) {
+        if (nowMs - lastTap.left <= DOUBLE_TAP_MS) {
+          queueAction(0, 'dash', -1);
+          lastTap.left = 0;
+        } else {
+          lastTap.left = nowMs;
+        }
+      }
       p1Keys.left = true;
       ev.preventDefault();
     } else if (ev.code === 'KeyD' || (!isLocal && ev.code === 'ArrowRight')) {
+      if (!ev.repeat && !p1Keys.right) {
+        if (nowMs - lastTap.right <= DOUBLE_TAP_MS) {
+          queueAction(0, 'dash', 1);
+          lastTap.right = 0;
+        } else {
+          lastTap.right = nowMs;
+        }
+      }
       p1Keys.right = true;
       ev.preventDefault();
-    } else if (ev.code === 'KeyW' || (!isLocal && ev.code === 'ArrowUp')) {
+    } else if (ev.code === 'KeyW' || ev.code === 'KeyF' || (!isLocal && ev.code === 'ArrowUp')) {
       p1Keys.block = true;
       ev.preventDefault();
-    } else if ((ev.code === 'KeyS' || ev.code === 'KeyQ' || ev.code === 'KeyE' || (!isLocal && ev.code === 'ArrowDown')) && !ev.repeat) {
+    } else if ((ev.code === 'KeyS' || ev.code === 'Space' || (!isLocal && ev.code === 'ArrowDown')) && !ev.repeat) {
       ev.preventDefault();
-      queueAction(0, 'slip');
+      if (isKd) triggerMash(isLocal && renderSnap.kdSide === 1 ? 1 : 0);
+      else triggerDirectionalSlip(null);
+    } else if (ev.code === 'KeyQ' && !ev.repeat) {
+      ev.preventDefault();
+      triggerDirectionalSlip('back');
+    } else if (ev.code === 'KeyE' && !ev.repeat) {
+      ev.preventDefault();
+      triggerDirectionalSlip('side');
     } else if ((ev.code === 'ShiftLeft' || ev.code === 'ShiftRight') && !ev.repeat) {
       ev.preventDefault();
-      const d = p1Keys.right ? 1 : p1Keys.left ? -1 : undefined;
-      queueAction(0, 'dash', d);
+      shiftDownAt = nowMs;
+      shiftUsedForClick = false;
+      if (p1Keys.right) queueAction(0, 'dash', 1);
+      else if (p1Keys.left) queueAction(0, 'dash', -1);
     } else if (ev.code === 'KeyJ' && !ev.repeat) {
       if (isKd) triggerMash(0);
       else queueAction(0, 'jab');
@@ -1069,13 +1213,10 @@
     } else if (ev.code === 'KeyL' && !ev.repeat) {
       if (isKd) triggerMash(0);
       else queueAction(0, 'hook');
-    } else if ((ev.code === 'KeyU' || ev.code === 'KeyH' || ev.code === 'Space') && !ev.repeat) {
+    } else if ((ev.code === 'KeyU' || ev.code === 'KeyH') && !ev.repeat) {
       ev.preventDefault();
-      if (isKd) {
-        triggerMash(isLocal && renderSnap.kdSide === 1 ? 1 : 0);
-      } else {
-        queueAction(0, 'uppercut');
-      }
+      if (isKd) triggerMash(0);
+      else queueAction(0, 'uppercut');
     }
 
     // Local 2P Player 2 controls
@@ -1110,13 +1251,68 @@
 
   window.addEventListener('keyup', (ev) => {
     const isLocal = playMode === 'local';
+    if (ev.code === 'ShiftLeft' || ev.code === 'ShiftRight') {
+      const heldMs = performance.now() - shiftDownAt;
+      if (!shiftUsedForClick && heldMs < 260 && !p1Keys.left && !p1Keys.right && uiMode === 'fighting') {
+        queueAction(0, 'dash', undefined);
+      }
+      shiftDownAt = 0;
+    }
     if (ev.code === 'KeyA' || (!isLocal && ev.code === 'ArrowLeft')) p1Keys.left = false;
     else if (ev.code === 'KeyD' || (!isLocal && ev.code === 'ArrowRight')) p1Keys.right = false;
-    else if (ev.code === 'KeyW' || (!isLocal && ev.code === 'ArrowUp')) p1Keys.block = false;
+    else if (ev.code === 'KeyW' || ev.code === 'KeyF' || (!isLocal && ev.code === 'ArrowUp')) p1Keys.block = false;
     if (isLocal) {
       if (ev.code === 'ArrowLeft') p2Keys.left = false;
       else if (ev.code === 'ArrowRight') p2Keys.right = false;
       else if (ev.code === 'ArrowUp') p2Keys.block = false;
+    }
+  });
+
+  // Mouse Combat (1P & Online only, cleanly ignores HUD buttons/modals/inputs!)
+  const isMouseBlockedTarget = (t) =>
+    !t || !t.closest
+      ? false
+      : !!t.closest('button, input, a, label, .hud-center-meta, .touch-controls, .controls-modal, .kd-overlay');
+
+  window.addEventListener('contextmenu', (ev) => {
+    if (uiMode === 'fighting' && playMode !== 'local' && !isMouseBlockedTarget(ev.target)) {
+      ev.preventDefault();
+    }
+  });
+
+  window.addEventListener('mousedown', (ev) => {
+    if (uiMode !== 'fighting' || playMode === 'local') return;
+    if (controlsModalEl && !controlsModalEl.hidden) return;
+    if (isMouseBlockedTarget(ev.target)) return;
+    if (!renderSnap) return;
+
+    if (renderSnap.phase === 'knockdown') {
+      if (ev.button === 0 || ev.button === 2) {
+        ev.preventDefault();
+        if (playMode === 'ai' && renderSnap.kdSide === 0) triggerMash(0);
+        else if (playMode === 'online' && renderSnap.kdSide === mySide) triggerMash(0);
+      }
+      return;
+    }
+    if (renderSnap.phase !== 'fighting') return;
+
+    const nowMs = performance.now();
+    if (ev.shiftKey && (ev.button === 0 || ev.button === 2)) {
+      ev.preventDefault();
+      shiftUsedForClick = true;
+      queueAction(0, 'uppercut');
+      return;
+    }
+    if (ev.button === 0) {
+      const isChain = nowMs - lastLmbAt <= MOUSE_CHAIN_MS;
+      lastLmbAt = isChain ? 0 : nowMs;
+      queueAction(0, isChain ? 'cross' : 'jab');
+    } else if (ev.button === 2) {
+      ev.preventDefault();
+      queueAction(0, 'hook');
+    } else if (ev.button === 1 || ev.button === 3 || ev.button === 4) {
+      ev.preventDefault();
+      triggerDirectionalSlip(ev.button === 3 ? 'back' : ev.button === 4 ? 'side' : null);
     }
   });
 
@@ -1159,7 +1355,7 @@
     if (!container) return;
     const pips = container.children;
     for (let i = 0; i < pips.length; i += 1) {
-      pips[i].classList.toggle('is-filled', i < count);
+      pips[i].classList.toggle('is-down', i < count);
     }
   };
 
@@ -1170,7 +1366,7 @@
       el.textContent = 'ROCKED!';
     } else if (f.counterWindowTimer > 0) {
       el.dataset.state = 'counter';
-      el.textContent = 'COUNTER 1.6×';
+      el.textContent = 'COUNTER 1.65×';
     } else if (f.action === 'guard_break') {
       el.dataset.state = 'rocked';
       el.textContent = 'GUARD BROKEN';
@@ -1185,20 +1381,59 @@
     const f0 = snap.fighters[0];
     const f1 = snap.fighters[1];
 
-    const hp0 = Math.max(0, Math.min(100, (f0.hp / f0.maxHp) * 100));
-    const hp1 = Math.max(0, Math.min(100, (f1.hp / f1.maxHp) * 100));
-    hpTrail[0] = hp0 < hpTrail[0] ? Math.max(hp0, hpTrail[0] - dt * 28) : hp0;
-    hpTrail[1] = hp1 < hpTrail[1] ? Math.max(hp1, hpTrail[1] - dt * 28) : hp1;
+    for (let i = 0; i < 2; i += 1) {
+      const f = snap.fighters[i];
+      const hpNorm = Math.max(0, Math.min(1, f.hp / Math.max(1, f.maxHp)));
+      if (hpNorm < hpTrail[i] - 0.004) {
+        if (hpTrailHold[i] <= 0) hpTrailHold[i] = 0.26;
+      } else if (hpNorm > hpTrail[i]) {
+        hpTrail[i] = hpNorm;
+        hpTrailHold[i] = 0;
+      }
+      if (hpTrailHold[i] > 0) hpTrailHold[i] -= dt;
+      else hpTrail[i] = Math.max(hpNorm, hpTrail[i] - dt * 0.62);
 
-    if (p1HpFillEl) p1HpFillEl.style.width = `${hp0.toFixed(1)}%`;
-    if (p1HpTrailEl) p1HpTrailEl.style.width = `${hpTrail[0].toFixed(1)}%`;
-    if (p1StamFillEl) p1StamFillEl.style.width = `${((f0.stamina / f0.maxStamina) * 100).toFixed(1)}%`;
-    if (p1GuardFillEl) p1GuardFillEl.style.width = `${((f0.guard / f0.maxGuard) * 100).toFixed(1)}%`;
+      const stamNorm = Math.max(0, Math.min(1, f.stamina / Math.max(1, f.maxStamina)));
+      const grdNorm = Math.max(0, Math.min(1, f.guard / Math.max(1, f.maxGuard)));
 
-    if (p2HpFillEl) p2HpFillEl.style.width = `${hp1.toFixed(1)}%`;
-    if (p2HpTrailEl) p2HpTrailEl.style.width = `${hpTrail[1].toFixed(1)}%`;
-    if (p2StamFillEl) p2StamFillEl.style.width = `${((f1.stamina / f1.maxStamina) * 100).toFixed(1)}%`;
-    if (p2GuardFillEl) p2GuardFillEl.style.width = `${((f1.guard / f1.maxGuard) * 100).toFixed(1)}%`;
+      if (i === 0) {
+        if (p1HpFillEl) {
+          p1HpFillEl.style.transform = `scaleX(${hpNorm.toFixed(4)})`;
+          p1HpFillEl.classList.toggle('is-low', hpNorm <= 0.25);
+        }
+        if (p1HpTrailEl) p1HpTrailEl.style.transform = `scaleX(${hpTrail[0].toFixed(4)})`;
+        if (p1StamFillEl) p1StamFillEl.style.transform = `scaleX(${stamNorm.toFixed(4)})`;
+        if (p1GuardFillEl) {
+          p1GuardFillEl.style.transform = `scaleX(${grdNorm.toFixed(4)})`;
+          p1GuardFillEl.classList.toggle('is-broken', f.action === 'guard_break');
+        }
+      } else {
+        if (p2HpFillEl) {
+          p2HpFillEl.style.transform = `scaleX(${hpNorm.toFixed(4)})`;
+          p2HpFillEl.classList.toggle('is-low', hpNorm <= 0.25);
+        }
+        if (p2HpTrailEl) p2HpTrailEl.style.transform = `scaleX(${hpTrail[1].toFixed(4)})`;
+        if (p2StamFillEl) p2StamFillEl.style.transform = `scaleX(${stamNorm.toFixed(4)})`;
+        if (p2GuardFillEl) {
+          p2GuardFillEl.style.transform = `scaleX(${grdNorm.toFixed(4)})`;
+          p2GuardFillEl.classList.toggle('is-broken', f.action === 'guard_break');
+        }
+      }
+
+      const comboEl = i === 0 ? p1ComboEl : p2ComboEl;
+      const comboNumEl = i === 0 ? p1ComboNumEl : p2ComboNumEl;
+      if (comboEl && comboNumEl) {
+        const showCombo = f.comboCount >= 2;
+        comboEl.hidden = !showCombo;
+        if (showCombo && f.comboCount !== lastComboShown[i]) {
+          comboNumEl.textContent = `×${f.comboCount}`;
+          comboEl.style.animation = 'none';
+          void comboEl.offsetWidth;
+          comboEl.style.animation = '';
+        }
+        lastComboShown[i] = f.comboCount;
+      }
+    }
 
     setKdPips(p1KdsEl, f0.roundKnockdowns);
     setKdPips(p2KdsEl, f1.roundKnockdowns);
@@ -1238,7 +1473,7 @@
         const downedFighter = snap.kdSide !== null ? snap.fighters[snap.kdSide] : null;
         if (kdLabelEl) kdLabelEl.textContent = downedFighter ? `${downedFighter.name} IS DOWN!` : 'KNOCKDOWN!';
         if (kdNumberEl) kdNumberEl.textContent = String(Math.max(1, snap.kdCount));
-        if (kdBarFillEl) kdBarFillEl.style.width = `${(snap.kdProgress * 100).toFixed(1)}%`;
+        if (kdBarFillEl) kdBarFillEl.style.transform = `scaleX(${Math.max(0, Math.min(1, snap.kdProgress)).toFixed(4)})`;
         const canMash =
           playMode === 'local' ||
           (playMode === 'ai' && snap.kdSide === 0) ||
@@ -1256,32 +1491,41 @@
 
   // Scratch pose state objects (zero per-frame allocations)
   const pose0 = {
-    x: -1.15, hp: 100, maxHp: 100, stamina: 100, guard: 0, action: 'idle',
-    actionTime: 0, actionDur: 0.3, facing: 1, hitFlash: 0, rocked: 0,
-    counterWindow: 0, knockedDown: false, kdProgress: 0, adrenaline: 0,
+    x: -1.15, vx: 0, hp: 100, maxHp: 100, stamina: 100, guard: 0, action: 'idle',
+    actionTime: 0, actionDur: 0.3, facing: 1, dashDir: 1, slipDir: 0, hitFlash: 0,
+    rocked: 0, counterWindow: 0, knockedDown: false, kdProgress: 0, adrenaline: 0,
+    shadowbox: true,
   };
   const pose1 = {
-    x: 1.15, hp: 100, maxHp: 100, stamina: 100, guard: 0, action: 'idle',
-    actionTime: 0, actionDur: 0.3, facing: -1, hitFlash: 0, rocked: 0,
-    counterWindow: 0, knockedDown: false, kdProgress: 0, adrenaline: 0,
+    x: 1.15, vx: 0, hp: 100, maxHp: 100, stamina: 100, guard: 0, action: 'idle',
+    actionTime: 0, actionDur: 0.3, facing: -1, dashDir: -1, slipDir: 0, hitFlash: 0,
+    rocked: 0, counterWindow: 0, knockedDown: false, kdProgress: 0, adrenaline: 0,
+    shadowbox: true,
   };
 
   const syncPoseFromSnap = (out, cur, prev, alpha, isDowned, kdProgress, isWinner) => {
     out.x = prev ? prev.x + (cur.x - prev.x) * alpha : cur.x;
+    out.vx = prev ? prev.vx + (cur.vx - prev.vx) * alpha : cur.vx;
     out.hp = cur.hp;
     out.maxHp = cur.maxHp;
     out.stamina = cur.stamina;
     out.guard = cur.action === 'block' ? 1 : 0;
     out.action = isWinner ? 'victory' : cur.action === 'down' ? 'knockdown' : cur.action;
-    out.actionTime = cur.actionTimer;
-    out.actionDur = Math.max(0.08, cur.actionDuration || 0.3);
+    const sameAction = prev && prev.action === cur.action && cur.actionTimer >= prev.actionTimer;
+    out.actionTime = sameAction
+      ? prev.actionTimer + (cur.actionTimer - prev.actionTimer) * alpha
+      : cur.actionTimer;
+    out.actionDur = Math.max(0.06, cur.actionDuration || 0.3);
     out.facing = cur.facing;
+    out.dashDir = cur.dashDir;
+    out.slipDir = cur.slipDir;
     out.hitFlash = Math.min(1, cur.flashTimer * 4);
     out.rocked = cur.rockedTimer > 0 ? 1 : 0;
     out.counterWindow = cur.counterWindowTimer > 0 ? 1 : 0;
     out.knockedDown = isDowned || cur.action === 'down';
     out.kdProgress = isDowned ? kdProgress : 0;
     out.adrenaline = cur.counterWindowTimer > 0 ? 1 : Math.min(1, cur.comboCount * 0.3);
+    out.shadowbox = false;
   };
 
   // =========================================================================
@@ -1326,7 +1570,7 @@
 
     if (calloutTimer > 0) {
       calloutTimer -= rawDt;
-      if (calloutTimer <= 0 && hudCalloutEl) hudCalloutEl.classList.remove('is-active');
+      if (calloutTimer <= 0 && hudCalloutEl) hudCalloutEl.classList.remove('is-visible');
     }
     if (vignetteTimer > 0) {
       vignetteTimer -= rawDt;
@@ -1338,7 +1582,7 @@
     }
     excitement = Math.max(0.22, excitement - rawDt * 0.14);
 
-    // Step offline 60Hz deterministic boxing simulation
+    // Step offline 60Hz deterministic boxing simulation + sub-frame 120Hz/144Hz interpolation!
     if ((playMode === 'ai' || playMode === 'local') && localMatch && uiMode === 'fighting') {
       simAccum += rawDt;
       let steps = 0;
@@ -1351,7 +1595,6 @@
         const res = Engine.stepMatch(localMatch, [in0, in1], FIXED_DT);
         prevRenderSnap = renderSnap;
         renderSnap = Engine.serializeMatch(localMatch);
-        snapLerpT = 1;
         if (res.events.length > 0) handleCombatEvents(res.events);
         if (localMatch.phase === 'finished' && !resultShown) {
           showGameOver(renderSnap);
@@ -1360,9 +1603,11 @@
         steps += 1;
       }
       if (steps === 4) simAccum = 0;
+      snapLerpT = Math.max(0, Math.min(1, simAccum / FIXED_DT));
     } else if (playMode === 'online' && renderSnap) {
       snapLerpT = Math.min(1, snapLerpT + rawDt / 0.033);
     }
+    if (uiMode === 'fighting') syncCtrlPills(now);
 
     // Hitstop freeze frame + slow-mo knockdown visual pacing
     let visDt = rawDt;
@@ -1377,20 +1622,24 @@
     let camMode = 'menu';
     if (uiMode === 'menu' || uiMode === 'boot' || uiMode === 'lobby') {
       pose0.x = -1.05;
+      pose0.vx = 0;
       pose0.action = 'idle';
       pose0.knockedDown = false;
       pose0.rocked = 0;
       pose0.counterWindow = 0;
       pose0.hitFlash = 0;
       pose0.adrenaline = 0.25;
+      pose0.shadowbox = uiMode === 'menu' || uiMode === 'boot';
 
       pose1.x = 1.05;
+      pose1.vx = 0;
       pose1.action = 'idle';
       pose1.knockedDown = false;
       pose1.rocked = 0;
       pose1.counterWindow = 0;
       pose1.hitFlash = 0;
       pose1.adrenaline = 0.25;
+      pose1.shadowbox = uiMode === 'menu' || uiMode === 'boot';
       camMode = uiMode === 'lobby' ? 'lobby' : 'menu';
     } else if (renderSnap) {
       const winner = renderSnap.result ? renderSnap.result.winner : null;
@@ -1422,8 +1671,8 @@
       }
     }
 
-    Arena3D.updateBoxerPose(boxerP1, pose0, visDt, nowSec);
-    Arena3D.updateBoxerPose(boxerP2, pose1, visDt, nowSec);
+    Arena3D.updateBoxerPose(boxerP1, pose0, visDt, nowSec, camera);
+    Arena3D.updateBoxerPose(boxerP2, pose1, visDt, nowSec, camera);
     arena.updateArena(arena, rawDt, nowSec, excitement);
     Arena3D.updateHitFx(fxPool, visDt, camera);
     Arena3D.updateCamera(camera, camState, pose0, pose1, camMode, rawDt, nowSec);
